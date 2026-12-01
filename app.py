@@ -904,6 +904,13 @@ def main():
     # Topbar
     render_topbar()
 
+    mode = st.sidebar.radio("Workspace", ["Configuration Reader / TSF", "Configuration Comparison"], key="workspace_mode")
+    if mode == "Configuration Comparison":
+        render_sidebar(None)
+        from views.config_compare import render_comparison
+        render_comparison(sanitize_upload)
+        return
+
     # ── Route based on loaded config / TSF session ────
     # Two independent state flags drive routing:
     #   "parsed_data"   → an .xml/.conf/.txt config is loaded (existing flow)
