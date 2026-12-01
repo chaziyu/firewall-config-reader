@@ -758,7 +758,7 @@ def render_landing():
             <p>Technical Support File package</p>
             <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:4px">
                 <span class="fw-badge fw-badge-info">TSF Archive</span>
-                <span class="fw-badge fw-badge-info">.zip</span>
+                <span class="fw-badge fw-badge-info">.zip .tar .tgz .tar.gz</span>
             </div>
         </div>
         """,
@@ -784,10 +784,10 @@ def render_landing():
     # send for .zip files depending on OS. We do our own extension +
     # content validation inside sanitize_upload() / tsf/extractor.py.
     uploaded = st.file_uploader(
-        "Drag & drop a config file or TSF .zip package here, or click to browse",
+        "Drag & drop a config file or TSF archive (.zip / .tar / .tgz / .tar.gz) here, or click to browse",
         help=(
             "Config files: Palo Alto .xml | FortiGate .conf / .txt  (max 50 MB)\n"
-            "TSF packages: Palo Alto .zip  (max 500 MB)"
+            "TSF packages: .zip / .tar / .tgz / .tar.gz  (max 500 MB)"
         ),
         label_visibility="visible",
     )
@@ -798,7 +798,7 @@ def render_landing():
         <div style="text-align:center;padding:16px;color:#8b949e;font-size:13px">
             <div style="display:flex;align-items:center;justify-content:center;gap:16px;
                         flex-wrap:wrap;margin-top:8px">
-                <span>📂 Config: max 50 MB | TSF ZIP: max 500 MB</span>
+                <span>📂 Config: max 50 MB | TSF archive: max 500 MB</span>
                 <span>•</span>
                 <span>🔒 Files processed in-memory / temp disk only</span>
                 <span>•</span>
@@ -844,11 +844,11 @@ def sanitize_upload(uploaded_file) -> bytes | None:
     MAX_CONFIG_MB = 50
     MAX_TSF_MB = 500
     ALLOWED_CONFIG_EXTS = {".xml", ".conf", ".txt"}
-    ALLOWED_TSF_EXTS = {".zip"}
+    ALLOWED_TSF_EXTS = {".zip", ".tar", ".tgz", ".tar.gz"}
 
     name = uploaded_file.name.lower()
     ext = Path(name).suffix
-    is_tsf = ext in ALLOWED_TSF_EXTS
+    is_tsf = name.endswith((".zip", ".tar", ".tgz", ".tar.gz"))
 
     if ext not in ALLOWED_CONFIG_EXTS and not is_tsf:
         st.error(
@@ -923,10 +923,10 @@ def main():
             if content:
                 name_lower = uploaded.name.lower()
 
-                if name_lower.endswith(".zip"):
+                if name_lower.endswith((".zip", ".tar", ".tgz", ".tar.gz")):
                     # ── TSF package: extract + index, don't touch the
                     # existing config-parsing state at all ──────────────
-                    _handle_tsf_upload(content)
+                    _handle_tsf_upload(content, uploaded.name)
                 else:
                     # ── Existing config flow, unchanged ──────────────────
                     show_parse_progress(uploaded.name)
@@ -1085,7 +1085,7 @@ def main():
 # ── TSF upload / extraction / routing ─────────────────────────────────────────
 
 
-def _handle_tsf_upload(zip_bytes: bytes):
+def _handle_tsf_upload(zip_bytes: bytes, filename: str):
     """
     Validate + extract a TSF ZIP, build the file index, kick off background
     content-indexing, and switch session state into TSF Explorer mode.
@@ -1106,7 +1106,7 @@ def _handle_tsf_upload(zip_bytes: bytes):
     # so long-running deployments don't accumulate unbounded temp data.
     cleanup_old_sessions(max_age_hours=6)
 
-    result = validate_and_extract(zip_bytes, progress_cb=_on_progress)
+    result = validate_and_extract(zip_bytes, progress_cb=_on_progress, filename=filename)
     progress_bar.empty()
 
     if not result.success:
@@ -1128,9 +1128,7 @@ def _handle_tsf_upload(zip_bytes: bytes):
     start_content_indexing(result.session_id)
 
     st.session_state.tsf_session_id = result.session_id
-    st.session_state.tsf_filename = getattr(
-        st.session_state, "filename", "tsf_package.zip"
-    )
+    st.session_state.tsf_filename = filename
     st.session_state.vendor = "TSF"
     st.session_state.filename = "TSF Package"
 

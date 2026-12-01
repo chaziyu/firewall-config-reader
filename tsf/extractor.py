@@ -1,7 +1,7 @@
 """
 tsf/extractor.py
 ================
-Validates and safely extracts TSF ZIP archives to isolated session directories.
+Validates and safely extracts TSF ZIP, TAR and TGZ archives to isolated session directories.
 
 Security hardening:
   - Path traversal: every member path is resolved and confirmed to stay
@@ -21,6 +21,8 @@ import os
 import shutil
 import uuid
 import zipfile
+import tarfile
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -76,6 +78,7 @@ class ExtractionResult:
 def validate_and_extract(
     zip_bytes: bytes,
     progress_cb: Callable[[float, str], None] | None = None,
+    *, filename: str = "package.zip",
 ) -> ExtractionResult:
     """
     Validate zip_bytes as a safe TSF archive then extract to a fresh session
@@ -86,6 +89,9 @@ def validate_and_extract(
     def _p(frac: float, msg: str):
         if progress_cb:
             progress_cb(frac, msg)
+
+    if filename.lower().endswith((".tar", ".tgz", ".tar.gz")):
+        return _extract_tar(zip_bytes, progress_cb)
 
     # Size guard
     _p(0.0, "Checking file size…")
@@ -136,6 +142,10 @@ def validate_and_extract(
 
     for info in members:
         name = info.filename
+
+        if stat.S_ISLNK(info.external_attr >> 16):
+            skipped.append(f"[symlink] {name}")
+            continue
 
         # Skip directory entries
         if name.endswith("/"):
@@ -227,6 +237,73 @@ def validate_and_extract(
         total_bytes=extracted_bytes,
         skipped=skipped,
     )
+
+
+
+def _extract_tar(archive_bytes: bytes, progress_cb=None) -> ExtractionResult:
+    """Stream regular TAR members into an isolated session; never extract links."""
+    if len(archive_bytes) > MAX_ZIP_MB * 1024**2:
+        return ExtractionResult(False, error="Archive exceeds the upload size limit.")
+    session_id = uuid.uuid4().hex
+    session_path = SESSIONS_ROOT / session_id
+    skipped = []
+    count = total = scanned = 0
+    try:
+        session_path.mkdir(parents=True, exist_ok=False)
+        root = session_path.resolve()
+        with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r|*") as archive:
+            for info in archive:
+                name = info.name
+                scanned += 1
+                if scanned > 100000:
+                    raise ValueError("Archive member limit exceeded.")
+                if info.isdir():
+                    continue
+                if not info.isreg() or info.issparse():
+                    skipped.append(f"[unsupported-type] {name}")
+                    continue
+                dest = (root / name).resolve()
+                if Path(name).is_absolute() or not dest.is_relative_to(root) or dest == root:
+                    skipped.append(f"[traversal] {name}")
+                    continue
+                if len(Path(name).parts) - 1 > MAX_DEPTH:
+                    skipped.append(f"[depth-exceeded] {name}")
+                    continue
+                if Path(name).suffix.lower() in _SKIP_EXTS:
+                    skipped.append(f"[blocked-ext] {name}")
+                    continue
+                if info.size > MAX_SINGLE_FILE_MB * 1024**2:
+                    raise ValueError("TAR member exceeds the individual file size limit.")
+                if total + info.size > MAX_EXTRACT_BYTES:
+                    raise ValueError("Archive exceeds the extracted size limit.")
+                total += info.size
+                if progress_cb:
+                    progress_cb(min(0.95, 0.1 + scanned / (scanned + 100)), f"Extracting: {Path(name).name}")
+                source = archive.extractfile(info)
+                if source is None:
+                    continue
+                with source:
+                    sample = source.read(16)
+                    if any(sample.lower().startswith(sig.lower()) for sig in _SKIP_SIGS):
+                        skipped.append(f"[exec-sig] {name}")
+                        continue
+                    if dest.exists():
+                        skipped.append(f"[duplicate] {name}")
+                        continue
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with dest.open("xb") as output:
+                        output.write(sample)
+                        shutil.copyfileobj(source, output, length=1024 * 1024)
+                    count += 1
+        if not count:
+            raise ValueError("No extractable files found after security screening.")
+        if progress_cb:
+            progress_cb(1.0, f"Done — {count:,} files extracted.")
+        return ExtractionResult(True, session_id, session_path, count,
+                                sum(p.stat().st_size for p in session_path.rglob("*") if p.is_file()), skipped)
+    except Exception as exc:
+        shutil.rmtree(session_path, ignore_errors=True)
+        return ExtractionResult(False, skipped=skipped, error=f"Cannot extract TAR archive: {exc}")
 
 
 def cleanup_session(session_id: str) -> None:
