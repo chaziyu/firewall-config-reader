@@ -904,7 +904,8 @@ def main():
     # Topbar
     render_topbar()
 
-    mode = st.sidebar.radio("Workspace", ["Configuration Reader / TSF", "Configuration Comparison"], key="workspace_mode")
+    mode = st.radio("Workspace", ["Configuration Reader / TSF", "Configuration Comparison"], horizontal=True, key="workspace_mode")
+    st.caption("Firewall Config Reader · Configuration Comparison available")
     if mode == "Configuration Comparison":
         render_sidebar(None)
         from views.config_compare import render_comparison
