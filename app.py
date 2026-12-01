@@ -11,8 +11,6 @@ from pathlib import Path
 
 import streamlit as st
 
-from chatbot import render_chatbox
-
 # TSF (Technical Support File) modules
 from tsf.extractor import validate_and_extract, cleanup_old_sessions
 from tsf.indexer import build_file_index, start_content_indexing, get_index
@@ -1082,14 +1080,6 @@ def main():
         with st.expander("🔍 Error details"):
             st.code(traceback.format_exc())
 
-    # ── Floating AI chatbox (bottom-right) ─────────
-    # Shown only once a config is successfully loaded, since it needs
-    # the raw config text as context for answering questions.
-    render_chatbox(
-        vendor=vendor,
-        filename=st.session_state.get("filename", "config"),
-        raw_text=content.decode("utf-8", errors="replace"),
-    )
 
 
 # ── TSF upload / extraction / routing ─────────────────────────────────────────
