@@ -6,6 +6,7 @@ import html
 import pandas as pd
 import streamlit as st
 from parsers.config_compare import compare
+from views.raw_compare import render_raw
 
 COLORS = {"Added": "DCFCE7", "Removed": "FEE2E2", "Modified": "FEF3C7", "Unchanged": "F1F5F9"}
 INK = {"Added": "166534", "Removed": "991B1B", "Modified": "92400E", "Unchanged": "334155"}
@@ -106,23 +107,27 @@ def render_comparison(sanitize_upload):
     for col, status in zip(st.columns(4), COLORS):
         col.metric(status, counts[status])
     st.caption("Aligned parsed fields, not raw file lines. Explicit settings only; sensitive fields masked on a best-effort basis.")
-    selected = st.multiselect("Show status", list(COLORS), default=["Added", "Removed", "Modified"])
-    query = st.text_input("Filter configuration path or field").casefold()
-    filtered = [r for r in rows if r["Status"] in selected and query in (r["Path"] + " " + r["Field"]).casefold()]
-    st.caption(f"{len(filtered):,} matching fields. Enable Unchanged to browse both complete parsed configurations.")
-    page_size = 100
-    pages = max(1, (len(filtered) + page_size - 1) // page_size)
-    page = st.number_input("Page", min_value=1, max_value=pages, value=1, key="comparison_page_" + str(pages))
-    def cell(value, status, missing=False):
-        color = "F8FAFC" if missing else COLORS[status]
-        ink = "64748B" if missing else INK[status]
-        return f'<td style="background:#{color};color:#{ink};padding:9px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;font-family:monospace">{html.escape(value or "—")}</td>'
-    body = []
-    for r in filtered[(page-1)*page_size:page*page_size]:
-        status = r["Status"]
-        label = html.escape(r["Path"] + " / " + r["Field"])
-        body.append(f'<tr><td colspan="2" style="padding:7px;background:#24364b;color:white;overflow-wrap:anywhere">{html.escape(status)} · {label}</td></tr><tr>' + cell(r["Before"], status, status == "Added") + cell(r["After"], status, status == "Removed") + "</tr>")
-    st.markdown('<div style="overflow:auto"><table style="width:100%;table-layout:fixed;border-collapse:collapse"><thead><tr><th style="width:50%">Old configuration</th><th style="width:50%">New configuration</th></tr></thead><tbody>' + "".join(body) + "</tbody></table></div>", unsafe_allow_html=True)
+    mode = st.radio("Comparison view", ["Side-by-side text", "Structured fields"], horizontal=True)
+    if mode == "Side-by-side text":
+        render_raw(st, before.getvalue().decode("utf-8-sig", errors="replace"), after.getvalue().decode("utf-8-sig", errors="replace"), before.name, after.name)
+    else:
+        selected = st.multiselect("Show status", list(COLORS), default=["Added", "Removed", "Modified"])
+        query = st.text_input("Filter configuration path or field").casefold()
+        filtered = [r for r in rows if r["Status"] in selected and query in (r["Path"] + " " + r["Field"]).casefold()]
+        st.caption(f"{len(filtered):,} matching fields. Enable Unchanged to browse both complete parsed configurations.")
+        page_size = 100
+        pages = max(1, (len(filtered) + page_size - 1) // page_size)
+        page = st.number_input("Page", min_value=1, max_value=pages, value=1, key="comparison_page_" + str(pages))
+        def cell(value, status, missing=False):
+            color = "F8FAFC" if missing else COLORS[status]
+            ink = "64748B" if missing else INK[status]
+            return f'<td style="background:#{color};color:#{ink};padding:9px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;font-family:monospace">{html.escape(value or "—")}</td>'
+        body = []
+        for r in filtered[(page-1)*page_size:page*page_size]:
+            status = r["Status"]
+            label = html.escape(r["Path"] + " / " + r["Field"])
+            body.append(f'<tr><td colspan="2" style="padding:7px;background:#24364b;color:white;overflow-wrap:anywhere">{html.escape(status)} · {label}</td></tr><tr>' + cell(r["Before"], status, status == "Added") + cell(r["After"], status, status == "Removed") + "</tr>")
+        st.markdown('<div style="overflow:auto"><table style="width:100%;table-layout:fixed;border-collapse:collapse"><thead><tr><th style="width:50%">Old configuration</th><th style="width:50%">New configuration</th></tr></thead><tbody>' + "".join(body) + "</tbody></table></div>", unsafe_allow_html=True)
     if st.button("Prepare Excel report"):
         with st.spinner("Building workbook..."):
             st.session_state["comparison_excel"] = (signature, excel_report(rows, vendor, before.name, after.name))
