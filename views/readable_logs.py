@@ -5,6 +5,7 @@ from views.tsf_review import csv_bytes
 from tsf.diagnostic_findings import findings
 from tsf.log_groups import summarize, trace_groups
 from tsf.vpn_stages import stages
+from tsf.log_review_summary import capture_summary, tunnel_summary, review_checks
 from tsf.log_bundle import bundle
 from views.health_exports import excel_report, word_report, pdf_report
 
@@ -103,10 +104,19 @@ def render(state=None):
             st.download_button("Export stage timeline",csv_bytes(stage_rows),"vpn_service_stages.csv","text/csv",on_click="ignore")
         else:
             st.info("No supported stage messages found.")
+    with st.expander("Protocol and tunnel summaries"):
+        st.caption("Counts and SA values are observed text, not a reconstructed protocol session.")
+        for label, data in [("Packet capture protocol hints",capture_summary(filtered)),("IPsec SA counters",tunnel_summary(filtered)),("Suggested investigation checks",review_checks(filtered))]:
+            st.subheader(label)
+            if data:
+                st.dataframe(data,hide_index=True)
+                st.download_button("Export "+label,csv_bytes(data),label.lower().replace(" ","_")+".csv","text/csv",on_click="ignore")
+            else:
+                st.info("No matching evidence.")
     with raw:
         page=st.number_input("Page",min_value=1,max_value=max(1,(len(filtered)+99)//100),step=1)
         for r in filtered[(page-1)*100:page*100]:
-            with st.expander(f"{r['Line']} | {r['Event'][:120]}"):
+            with st.expander(f"{r['File']}:{r['Line']} | {r['Event'][:120]}"):
                 st.code(r['Text'],language=None)
     st.caption("Credential masking is best effort; review exports before sharing.")
     if st.button("Clear parsed results"):
