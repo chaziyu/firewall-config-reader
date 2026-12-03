@@ -7,6 +7,7 @@ from tsf.log_groups import summarize, trace_groups
 from tsf.vpn_stages import stages
 from tsf.log_review_summary import capture_summary, tunnel_summary, review_checks
 from tsf.log_bundle import bundle
+from views.connection_view import render_connections
 from views.health_exports import excel_report, word_report, pdf_report
 
 def render(state=None):
@@ -53,7 +54,7 @@ def render(state=None):
     query=st.text_input("Search event or raw evidence")
     filtered=[r for r in rows if r['Category'] in chosen and r['Level'] in severity and query.casefold() in r['Text'].casefold()]
     st.metric("Matching lines",len(filtered))
-    overview,timeline,sessions,diagnostics,raw=st.tabs(["Overview","Event timeline","VPN sessions","Diagnostic findings","Original evidence"])
+    overview,timeline,sessions,diagnostics,connections,raw=st.tabs(["Overview","Event timeline","VPN sessions","Diagnostic findings","Connection visualization","Original evidence"])
     with overview:
         st.bar_chart(pd.Series([r['Category'] for r in filtered],dtype='str').value_counts())
         st.caption("Categories are format/keyword hints, not confirmed diagnoses.")
@@ -114,6 +115,8 @@ def render(state=None):
                 st.download_button("Export "+label,csv_bytes(data),label.lower().replace(" ","_")+".csv","text/csv",on_click="ignore")
             else:
                 st.info("No matching evidence.")
+    with connections:
+        render_connections(filtered)
     with raw:
         page=st.number_input("Page",min_value=1,max_value=max(1,(len(filtered)+99)//100),step=1)
         for r in filtered[(page-1)*100:page*100]:
