@@ -10,7 +10,7 @@ def main():
     root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     sys.path.insert(0, str(root))
     sys.argv = ["streamlit", "run", str(root / "app.py"),
-                "--server.address=127.0.0.1", "--server.port=8501",
+                "--global.developmentMode=false", "--server.address=127.0.0.1", "--server.port=8501",
                 "--server.headless=" + ("true" if os.environ.get("FW_DESKTOP_SMOKE") == "1" else "false"), "--browser.gatherUsageStats=false",
                 "--server.fileWatcherType=none", "--server.runOnSave=false"]
     return cli.main()
