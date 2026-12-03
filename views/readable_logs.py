@@ -11,9 +11,9 @@ from views.connection_view import render_connections
 from views.health_exports import excel_report, word_report, pdf_report
 
 def render(state=None):
-    st.header("Readable Log Analyzer")
+    st.header("Diagnostic log workspace")
     st.caption("Offline evidence review. Upload sanitized logs or select a TSF file. No inferred timezone or root cause.")
-    st.warning("Only upload logs you are authorized to share with this hosted service. Remove credentials and confidential identifiers before upload.")
+    st.caption("Use authorized, sanitized logs. Remove credentials and confidential identifiers before upload.")
     root=str(state.session_root) if state else 'standalone'
     if st.session_state.get('readable_root')!=root:
         st.session_state.pop('readable_result',None)
@@ -23,7 +23,7 @@ def render(state=None):
     if state:
         paths=sorted(state.file_index)
         path=st.selectbox("Or select TSF file",['']+paths)
-    if st.button("Parse log",key='readable_parse'):
+    if st.button("Analyze log",type="primary",key='readable_parse'):
         if upload:
             upload.seek(0)
             try:
@@ -46,21 +46,30 @@ def render(state=None):
     rows,limited=saved
     if limited: st.warning("Input limit or unsupported binary/long line encountered. Results are partial.")
     if not rows: st.info("No readable events."); return
-    st.metric("Parsed lines",len(rows))
     categories=sorted({r['Category'] for r in rows})
     levels=sorted({r['Level'] for r in rows})
-    chosen=st.multiselect("Category",categories,default=categories)
-    severity=st.multiselect("Severity",levels,default=levels)
-    query=st.text_input("Search event or raw evidence")
+    st.subheader("Analysis summary")
+    m1,m2,m3=st.columns(3)
+    m1.metric("Parsed lines",f"{len(rows):,}")
+    m2.metric("Source files",len({r["File"] for r in rows}))
+    m3.metric("Categories",len(categories))
+    with st.expander("Filter evidence",expanded=True):
+        c1,c2=st.columns(2)
+        chosen=c1.multiselect("Category",categories,default=categories)
+        severity=c2.multiselect("Severity",levels,default=levels)
+        query=st.text_input("Search event or raw evidence",placeholder="Search the original log text")
     filtered=[r for r in rows if r['Category'] in chosen and r['Level'] in severity and query.casefold() in r['Text'].casefold()]
-    st.metric("Matching lines",len(filtered))
+    st.caption(f"Showing {len(filtered):,} of {len(rows):,} parsed lines. VPN session pairs use the full parsed input.")
     overview,timeline,sessions,diagnostics,connections,raw=st.tabs(["Overview","Event timeline","VPN sessions","Diagnostic findings","Connection visualization","Original evidence"])
     with overview:
         st.bar_chart(pd.Series([r['Category'] for r in filtered],dtype='str').value_counts())
         st.caption("Categories are format/keyword hints, not confirmed diagnoses.")
     with timeline:
         cols=['File','Timestamp','Level','Category','Event','State','Source','Destination','Session','Trace','Line']
-        st.dataframe(pd.DataFrame(sorted(filtered,key=lambda r:(not bool(r["Timestamp"]),r["Timestamp"],r["Line"])),columns=cols),hide_index=True)
+        ordered=sorted(filtered,key=lambda r:(not bool(r["Timestamp"]),r["Timestamp"],r["Line"]))
+        page=st.number_input("Timeline page",min_value=1,max_value=max(1,(len(ordered)+249)//250),step=1,key="log_timeline_page")
+        st.dataframe(pd.DataFrame(ordered[(page-1)*250:page*250],columns=cols),hide_index=True,use_container_width=True)
+        st.caption("250 events per page. Export filtered events below for the complete selection.")
     with sessions:
         pairs=vpn_sessions(rows)
         st.caption("Completed connection pairs in the parsed file; duplicate disconnects ignored. Overlapping connections cannot be distinguished reliably.")
