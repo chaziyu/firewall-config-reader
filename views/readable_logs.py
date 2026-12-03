@@ -3,6 +3,7 @@ import pandas as pd
 from tsf.readable_logs import scan, vpn_sessions
 from views.tsf_review import csv_bytes
 from tsf.diagnostic_findings import findings
+from tsf.log_groups import summarize, trace_groups
 from tsf.log_bundle import bundle
 from views.health_exports import excel_report, word_report, pdf_report
 
@@ -73,6 +74,24 @@ def render(state=None):
             st.dataframe(df,hide_index=True)
             st.download_button("Export observations",csv_bytes(observed),"diagnostic_findings.csv","text/csv",on_click="ignore")
         else: st.info("No supported diagnostic indicators matched the current filters.")
+    with st.expander("Grouped diagnostic observations"):
+        st.caption("Counts are matched log lines, not distinct incidents. Timestamps retain source clock values.")
+        grouped=summarize(filtered)
+        if grouped:
+            st.dataframe(grouped,hide_index=True)
+            st.download_button("Export grouped observations",csv_bytes(grouped),"grouped_observations.csv","text/csv",on_click="ignore")
+        else:
+            st.info("No recognized observations in the current selection.")
+    with st.expander("Trace evidence groups"):
+        st.caption("Trace identifiers are grouped within each file only; reused identifiers may represent separate events.")
+        traces=trace_groups(filtered)
+        if traces:
+            st.dataframe(traces,hide_index=True)
+            selected_trace=st.selectbox("Trace group",range(len(traces)),format_func=lambda i:f'{traces[i]["File"]} | {traces[i]["Trace"]}')
+            group=traces[selected_trace]
+            st.dataframe([{"Line":r["Line"],"Event":r["Event"]} for r in filtered if r["File"]==group["File"] and r["Trace"]==group["Trace"]][:1000],hide_index=True)
+        else:
+            st.info("No trace identifiers found.")
     with raw:
         page=st.number_input("Page",min_value=1,max_value=max(1,(len(filtered)+99)//100),step=1)
         for r in filtered[(page-1)*100:page*100]:
