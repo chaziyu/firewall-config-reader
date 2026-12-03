@@ -11,7 +11,8 @@ from views.health_exports import excel_report, word_report, pdf_report
 
 def render(state=None):
     st.header("Readable Log Analyzer")
-    st.caption("Offline evidence review. Upload text logs or select a TSF file. No inferred timezone or root cause.")
+    st.caption("Offline evidence review. Upload sanitized logs or select a TSF file. No inferred timezone or root cause.")
+    st.warning("Only upload logs you are authorized to share with this hosted service. Remove credentials and confidential identifiers before upload.")
     root=str(state.session_root) if state else 'standalone'
     if st.session_state.get('readable_root')!=root:
         st.session_state.pop('readable_result',None)
@@ -130,7 +131,7 @@ def render(state=None):
             report_rows=[{"Metric":o["Observation"],"Value":o["Timestamp"],"Status":"Observation","Source":o["File"],"Line":o["Line"],"Command":o["Category"],"Evidence":o["Evidence"]} for o in findings(filtered)[:1000]]
             fn,ext,mime={"Excel":(excel_report,"xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),"Word":(word_report,"docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document"),"PDF":(pdf_report,"pdf","application/pdf")}[fmt]
             try:
-                data=fn(report_rows,len({r["File"] for r in rows}),0,customer+" | Diagnostic observations (maximum 1000; partial input possible)")
+                data=fn(report_rows,len({r["File"] for r in rows}),0,customer+" | Diagnostic observations (maximum 1000; partial input possible)", title="Firewall Diagnostic Log Report")
                 st.download_button("Download report",data,"diagnostic_report."+ext,mime,on_click="ignore")
             except Exception as exc:
                 st.error("Report generation failed: "+type(exc).__name__)

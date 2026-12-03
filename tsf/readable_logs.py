@@ -5,6 +5,8 @@ from datetime import datetime
 KV = re.compile(r'(\w+)=("(?:\\.|[^"\\])*"|[^\s]+)')
 SECRET = re.compile(r'(?i)\b(?:key|password|passwd|secret|token|psk|cookie|authorization)\s*[:=]\s*(?:"[^"]*"|\d+\s+[a-f0-9]{16,}|[^\s]+)')
 def redact(s):
+    s=re.sub(r'(?i)\bkey\s*[:=]\s*(?:\d+\s+)?[a-f0-9]{2,}(?:[-: ][a-f0-9]{2,}){2,}', '[credential redacted]',s)
+    s=re.sub(r'(?i)\bAuthorization\s*:\s*(?:Bearer|Basic)\s+\S+', '[credential redacted]',s)
     return SECRET.sub('[credential redacted]', s)
 
 def normalize(line, number, filename):
@@ -21,7 +23,11 @@ def normalize(line, number, filename):
             if m:
                 try: stamp = datetime.strptime(m[0],'%m/%d/%Y %I:%M:%S %p').isoformat(sep=' ')
                 except ValueError: pass
-    level = fields.get('level','')
+    gp = re.search(r'\b(Debug|Info|Warn(?:ing)?|Error|Critical)\(\d+\):\s*(\d{1,2}/\d{1,2}/\d{2})\s+(\d{2}:\d{2}:\d{2}):(\d{3})',safe,re.I)
+    if gp:
+        try: stamp=datetime.strptime(gp[2]+' '+gp[3],'%m/%d/%y %H:%M:%S').isoformat(sep=' ')+'.'+gp[4]
+        except ValueError: pass
+    level = fields.get('level','') or (gp[1].lower() if gp else '')
     if not level:
         m = re.search(r'\t(critical|error|warning|info|debug|notice)\t',safe,re.I)
         if m: level=m[1].lower()
@@ -31,7 +37,7 @@ def normalize(line, number, filename):
         category='Debug flow'
     elif 'vpnstate' in fields or fields.get('srcname')=='sslvpn':
         category='SSL VPN'
-    elif re.search(r'\b(?:PanGPS|PanGPA|portal status|gateway status)\b',safe+' '+filename,re.I):
+    elif re.search(r'\b(?:PanGPS|PanGPA|portal status|gateway status)\b',safe+' '+filename,re.I) or re.search(r'(?:pangps|pangpa)',filename,re.I):
         category='GlobalProtect'
     elif re.search(r'\b(?:proxyid|IKE SA|IPsec SA|dpd:|phase [12])\b',safe,re.I):
         category='IPsec'

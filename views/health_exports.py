@@ -5,11 +5,11 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
-def excel_report(rows, scanned, skipped, customer):
+def excel_report(rows, scanned, skipped, customer, title="Firewall Health Check"):
     wb = Workbook()
     ws = wb.active
     ws.title = "Summary"
-    ws.append(["Firewall Health Check", customer])
+    ws.append([title, customer])
     ws.append(["Files inspected", scanned])
     ws.append(["Candidates skipped", skipped])
     ws.append(["Scope", "Offline snapshot; unknown does not imply healthy"])
@@ -39,10 +39,10 @@ def excel_report(rows, scanned, skipped, customer):
     wb.save(out)
     return out.getvalue()
 
-def word_report(rows, scanned, skipped, customer):
+def word_report(rows, scanned, skipped, customer, title="Firewall Health Check"):
     from docx import Document
     doc = Document()
-    doc.add_heading("Firewall Health Check",0)
+    doc.add_heading(title,0)
     doc.add_paragraph(customer)
     doc.add_paragraph(f"Files inspected: {scanned}; candidates skipped: {skipped}. Offline snapshot only.")
     doc.add_heading("Executive summary",1)
@@ -59,7 +59,7 @@ def word_report(rows, scanned, skipped, customer):
     doc.save(out)
     return out.getvalue()
 
-def pdf_report(rows, scanned, skipped, customer):
+def pdf_report(rows, scanned, skipped, customer, title="Firewall Health Check"):
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
     from reportlab.lib.styles import getSampleStyleSheet
     from xml.sax.saxutils import escape
@@ -69,7 +69,7 @@ def pdf_report(rows, scanned, skipped, customer):
     def add(value, style="BodyText"):
         value = "".join(c for c in str(value) if c in "\n\t" or ord(c)>=32)
         story.append(Paragraph(escape(value).replace("\n","<br/>"),styles[style]))
-    add("Firewall Health Check","Title")
+    add(title,"Title")
     add(customer)
     add(f"Files inspected: {scanned}; candidates skipped: {skipped}. Offline snapshot only.")
     add("Executive summary","Heading1")
