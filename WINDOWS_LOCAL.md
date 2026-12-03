@@ -1,0 +1,3 @@
+# Windows local installation
+
+Install Python 3.12 (including the Windows py launcher). Clone the repository or extract its source ZIP. Double-click Setup_Windows.bat, then Start_Firewall_Reader.bat. Open http://127.0.0.1:8501 if the browser does not open. Close the console or press Ctrl+C to stop. Initial setup requires internet access. For updates, use a Git clone and install Git, close the app, then run Update_Firewall_Reader.bat. ZIP users must download a fresh source ZIP instead. Use only authorized sanitized diagnostic files. The server binds to loopback and usage statistics are disabled; this is not a guarantee that every dependency or feature is network-free. Do not expose the server publicly. Windows runtime compatibility has not yet been tested.
