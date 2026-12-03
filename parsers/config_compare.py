@@ -1,12 +1,63 @@
 """Offline structural configuration comparison."""
 import re
-import shlex
 import xml.etree.ElementTree as ET
 
 _SECRET = re.compile(r"password|passwd|secret|private.key|psk|auth.key|community|token|api.key|passphrase", re.I)
 
 def _safe(key, value):
     return "[redacted]" if _SECRET.search(key) and value else value
+
+def _fortigate_statements(text):
+    """Tokenize complete CLI statements, preserving quoted multiline values."""
+    parts, token = [], []
+    quoted = False
+    active = False
+    escaped = False
+    comment = False
+    start = line = 1
+    for ch in text.replace("\r\n", "\n").replace("\r", "\n"):
+        if comment:
+            if ch == "\n":
+                comment = False
+                line += 1
+                start = line
+            continue
+        if escaped:
+            if ch in ('"', "\\", " ") or ch == "\n":
+                token.append(ch)
+            else:
+                token.extend(("\\", ch))
+            escaped = False
+        elif ch == "\\":
+            escaped = True
+            active = True
+        elif ch == '"':
+            quoted = not quoted
+            active = True
+        elif not quoted and ch == "#" and not parts and not active:
+            comment = True
+        elif not quoted and ch.isspace():
+            if active:
+                parts.append("".join(token))
+                token = []
+                active = False
+            if ch == "\n":
+                if parts:
+                    yield parts
+                parts = []
+                start = line + 1
+        else:
+            token.append(ch)
+            active = True
+        if ch == "\n":
+            line += 1
+    if quoted or escaped:
+        raise ValueError(f"Unterminated quoted value or escape in FortiGate statement starting at line {start}.")
+    if active:
+        parts.append("".join(token))
+    if parts:
+        yield parts
+
 
 def _fortigate(raw):
     text = raw.decode("utf-8-sig", errors="strict")
@@ -15,16 +66,7 @@ def _fortigate(raw):
     stack = []
     records = {}
     orders = {}
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        try:
-            parts = shlex.split(line, comments=False)
-        except ValueError:
-            raise ValueError("Unsupported multiline or malformed FortiGate statement.")
-        if not parts:
-            continue
+    for parts in _fortigate_statements(text):
         cmd = parts[0]
         if cmd in ("config", "edit") and len(parts) > 1:
             stack.append((cmd, " ".join(parts[1:])))
