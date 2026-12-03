@@ -129,23 +129,29 @@ def _palo(raw):
     walk(root, ("config",))
     return records
 
-def compare(before, after, vendor):
+def compare(before, after, vendor, include_unchanged=False):
     parse = _palo if vendor == "Palo Alto" else _fortigate
     left, right = parse(before), parse(after)
     rows = []
     for path in sorted(left.keys() | right.keys()):
         a, b = left.get(path), right.get(path)
-        if a == b:
-            continue
-        status = "Added" if a is None else "Removed" if b is None else "Modified"
         label = " / ".join(" ".join(p) if isinstance(p, tuple) else p for p in path)
-        for key in sorted((a or {}).keys() | (b or {}).keys()):
+        keys = sorted((a or {}).keys() | (b or {}).keys())
+        for key in keys or ["(entry)"]:
             old, new = (a or {}).get(key), (b or {}).get(key)
-            if old == new and status == "Modified":
+            has_old = a is not None and (key in a or not keys)
+            has_new = b is not None and (key in b or not keys)
+            status = "Added" if not has_old else "Removed" if not has_new else "Unchanged" if old == new else "Modified"
+            if status == "Unchanged" and not include_unchanged:
                 continue
+            def display(value, present):
+                if not present:
+                    return ""
+                if value is None:
+                    return "(entry)"
+                if vendor == "FortiGate" and key != "@entry-order" and value and isinstance(value[0], str):
+                    return _safe(label + "/" + key, value[0] + " " + key + " " + " ".join(repr(v) for v in value[1:]))
+                return _safe(label + "/" + key, repr(value))
             rows.append({"Status": status, "Path": label, "Field": key,
-                         "Before": _safe(label + "/" + key, repr(old)) if old is not None else "",
-                         "After": _safe(label + "/" + key, repr(new)) if new is not None else ""})
-        if not (a or b):
-            rows.append({"Status": status, "Path": label, "Field": "(entry)", "Before": "", "After": ""})
+                         "Before": display(old, has_old), "After": display(new, has_new)})
     return rows
