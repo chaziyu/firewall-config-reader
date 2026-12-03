@@ -38,10 +38,16 @@ def aligned_lines(old, new):
             for y in range(j,l):
                 yield row(None,y,"Added")
 
-def render_raw(st, old, new, old_name, new_name):
+def render_raw(st, old, new, old_name, new_name, signature=None):
     import streamlit.components.v1 as components
     try:
-        rows = list(aligned_lines(old,new))
+        cached = st.session_state.get("raw_comparison_cache")
+        if signature is not None and cached and cached[0] == signature:
+            rows = cached[1]
+        else:
+            rows = list(aligned_lines(old,new))
+            if signature is not None:
+                st.session_state["raw_comparison_cache"] = (signature, rows)
     except ValueError as exc:
         st.warning(str(exc))
         return
