@@ -4,6 +4,7 @@ from tsf.readable_logs import scan, vpn_sessions
 from views.tsf_review import csv_bytes
 from tsf.diagnostic_findings import findings
 from tsf.log_groups import summarize, trace_groups
+from tsf.vpn_stages import stages
 from tsf.log_bundle import bundle
 from views.health_exports import excel_report, word_report, pdf_report
 
@@ -92,6 +93,16 @@ def render(state=None):
             st.dataframe([{"Line":r["Line"],"Event":r["Event"]} for r in filtered if r["File"]==group["File"] and r["Trace"]==group["Trace"]][:1000],hide_index=True)
         else:
             st.info("No trace identifiers found.")
+    with st.expander("VPN and service stage timeline"):
+        st.caption("Observed messages only; stages may belong to different connection attempts. No missing stage is inferred.")
+        stage_rows=stages(filtered)
+        if stage_rows:
+            stage_df=pd.DataFrame(stage_rows)
+            st.dataframe(stage_df.groupby(["Product hint","Stage","Observed message"]).size().reset_index(name="Count"),hide_index=True)
+            st.dataframe(stage_df,hide_index=True)
+            st.download_button("Export stage timeline",csv_bytes(stage_rows),"vpn_service_stages.csv","text/csv",on_click="ignore")
+        else:
+            st.info("No supported stage messages found.")
     with raw:
         page=st.number_input("Page",min_value=1,max_value=max(1,(len(filtered)+99)//100),step=1)
         for r in filtered[(page-1)*100:page*100]:
