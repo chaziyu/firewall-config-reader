@@ -19,9 +19,9 @@ from tsf.indexer import build_file_index, start_content_indexing, get_index
 # ── Page config must be FIRST ────────────────────────────────────────────────
 st.set_page_config(
     page_title="Firewall Config Reader",
-    page_icon="🔥",
+    page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 # ── Security: basic session auth ─────────────────────────────────────────────
@@ -43,12 +43,12 @@ def require_auth():
 
     st.markdown(
         """
-    <div style="max-width:380px;margin:80px auto;background:#161b22;
-                border:1px solid #30363d;border-radius:14px;padding:36px">
+    <div style="max-width:380px;margin:80px auto;background:#191921;
+                border:1px solid #393747;border-radius:14px;padding:36px">
         <div style="text-align:center;margin-bottom:24px">
             <span style="font-size:40px">🔒</span>
-            <h2 style="color:#e6edf3;margin:8px 0 4px">Firewall Config Reader</h2>
-            <p style="color:#8b949e;font-size:13px">Authentication required</p>
+            <h2 style="color:#f5f3ff;margin:8px 0 4px">Firewall Config Reader</h2>
+            <p style="color:#b3afc4;font-size:13px">Authentication required</p>
         </div>
     </div>
     """,
@@ -72,27 +72,27 @@ def require_auth():
 def inject_css():
     theme = st.session_state.get("theme", "dark")
     if theme == "dark":
-        bg = "#0d1117"
-        bg2 = "#161b22"
-        bg3 = "#21262d"
-        border = "#30363d"
-        text = "#e6edf3"
-        text2 = "#8b949e"
-        accent = "#3a7bd5"
-        accent2 = "#58a6ff"
+        bg = "#101015"
+        bg2 = "#191921"
+        bg3 = "#242430"
+        border = "#393747"
+        text = "#f5f3ff"
+        text2 = "#b3afc4"
+        accent = "#7551d6"
+        accent2 = "#c4b5fd"
         success = "#3fb950"
         warning = "#d29922"
         danger = "#f85149"
-        card_bg = "#161b22"
+        card_bg = "#191921"
     else:
-        bg = "#f6f8fa"
+        bg = "#f5f3fa"
         bg2 = "#ffffff"
-        bg3 = "#eaeef2"
-        border = "#d0d7de"
-        text = "#1f2328"
-        text2 = "#656d76"
-        accent = "#0969da"
-        accent2 = "#0550ae"
+        bg3 = "#eeeaf6"
+        border = "#d8d1e6"
+        text = "#201b30"
+        text2 = "#625b73"
+        accent = "#6840bd"
+        accent2 = "#5632a0"
         success = "#1a7f37"
         warning = "#9a6700"
         danger = "#cf222e"
@@ -155,7 +155,7 @@ def inject_css():
         position: relative;
         width: 42px;
         height: 22px;
-        background: {"#3a7bd5" if theme == "dark" else border};
+        background: {"#7551d6" if theme == "dark" else border};
         border-radius: 11px;
         cursor: pointer;
         transition: background 0.25s;
@@ -585,6 +585,33 @@ def inject_css():
     [data-testid="stFileUploader"] {{ padding:16px !important; border:1px solid {border} !important; }}
     [data-testid="stFileUploaderDropzone"] {{ background:{bg3} !important; border:1px dashed {border}; border-radius:10px; }}
     [data-testid="stMetric"] {{ padding:18px !important; border-radius:14px !important; }}
+
+    /* Contrast-led visual identity */
+    .stApp {{ background: radial-gradient(ellipse at 95% 0%, {accent}12, transparent 36%), {bg} !important; }}
+    .product-header {{ padding: 12px 0 22px; gap:14px; }}
+    .product-mark {{ background:#b9f6d4; color:#171323; border:0; width:48px; height:48px; font-size:24px; font-weight:850; box-shadow:0 4px 18px #0002; }}
+    .product-mark span,.brand-accent {{ color:#7551d6; }}
+    .edition-label {{ margin-left:auto; font-size:10px; font-weight:700; letter-spacing:1.8px; color:{text2}; }}
+    .workspace-hero {{ display:grid; grid-template-columns:1.55fr 1fr; align-items:center; gap:24px; position:relative; overflow:hidden; background:linear-gradient(125deg,#201833,#322354 65%,#433071); border:1px solid #7960a4; padding:clamp(24px,4vw,54px); border-radius:24px; }}
+    .workspace-hero h1 {{ color:#fff; font-size:clamp(32px,4.5vw,62px); letter-spacing:-2px; line-height:1.04; margin:18px 0; }}
+    .workspace-hero h1 span {{ color:#b9f6d4; }}
+    .workspace-hero .eyebrow {{ color:#d6c8ff; }}
+    .workspace-hero p {{ color:#e0d9ee; max-width:540px; font-size:15px; }}
+    .hero-tags {{ display:flex; flex-wrap:wrap; gap:8px; margin-top:24px; }}
+    .hero-tags span {{ border:1px solid #c4b5fd66; border-radius:6px; padding:6px 10px; font-size:11px; color:#eee9ff; }}
+    .hero-art svg {{ width:100%; max-height:260px; display:block; }}
+    .art-label {{ color:#d6c8ff; text-align:center; letter-spacing:2px; font-size:10px; }}
+    .source-card {{ border-top:3px solid {accent}; padding:22px; min-height:215px; box-shadow:0 8px 24px #0000000d; }}
+    .source-pa {{ border-top-color:#e99b69; }} .source-fg {{ border-top-color:#d98cb9; }} .source-ts {{ border-top-color:#75cba5; }}
+    .source-pa .source-mark {{ color:#f6bd98; background:#a75c3222; border-color:#a75c3266; }}
+    .source-fg .source-mark {{ color:{accent2}; background:{accent}22; }}
+    .source-ts .source-mark {{ color:{success}; background:{success}15; border-color:{success}55; }}
+    [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) {{ background:{accent} !important; border-color:{accent} !important; }}
+    [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) p {{ color:white !important; }}
+    [data-testid="stMetric"] {{ border-top:2px solid {accent} !important; }}
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] {{ border-bottom:2px solid {accent2} !important; }}
+    [data-testid="stFileUploaderDropzone"] {{ padding:24px !important; }}
+    @media(max-width:720px) {{ .workspace-hero {{ grid-template-columns:1fr; }} .hero-art {{ display:none; }} .edition-label {{ display:none; }} }}
     @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ animation:none !important; transition:none !important; }} }}
     </style>
     """,
@@ -595,8 +622,8 @@ def inject_css():
 # ── Topbar with theme toggle ──────────────────────────────────────────────────
 def render_topbar():
     st.markdown("""
-    <div class="product-header"><div class="product-mark">F</div>
-    <div><strong>Firewall Config Reader</strong><small>NETWORK SECURITY WORKBENCH</small></div></div>
+    <div class="product-header"><div class="product-mark">F<span> / </span></div>
+    <div><strong>Firewall<span class="brand-accent"> / </span>Config Reader</strong><small>NETWORK INTELLIGENCE WORKBENCH</small></div><div class="edition-label">ANALYSIS SUITE</div></div>
     """, unsafe_allow_html=True)
 
 
@@ -622,9 +649,15 @@ def render_sidebar(vendor: str | None):
 def render_landing():
     st.markdown("""
     <div class="workspace-hero">
-      <div class="eyebrow">CONFIGURATION &amp; SUPPORT FILES</div>
-      <h1>Understand your firewall.</h1>
-      <p>Inspect configurations, explore technical support files and turn diagnostic evidence into readable findings.</p>
+      <div class="hero-copy"><div class="eyebrow">01 / CONFIGURATION INTELLIGENCE</div>
+      <h1>See beyond<br><span>the configuration.</span></h1>
+      <p>Inspect firewall backups, explore technical support archives and make sense of diagnostic evidence.</p>
+      <div class="hero-tags"><span>Multi-vendor</span><span>Evidence-first</span><span>Read-only analysis</span></div></div>
+      <div class="hero-art" aria-hidden="true"><svg viewBox="0 0 320 230" xmlns="http://www.w3.org/2000/svg">
+      <g fill="none" stroke="#b7a5ff" stroke-width="1.2" opacity=".65"><circle cx="160" cy="115" r="90"/><circle cx="160" cy="115" r="64" stroke-dasharray="4 7"/><path d="M160 25V205M70 115H250M96 51L224 179M96 179L224 51"/><path d="M25 40H80L160 115L280 42M35 190H80L160 115L280 190"/></g>
+      <g fill="#a7f3d0"><circle cx="25" cy="40" r="4"/><circle cx="280" cy="42" r="4"/><circle cx="35" cy="190" r="4"/><circle cx="280" cy="190" r="4"/></g>
+      <rect x="125" y="80" width="70" height="70" rx="18" fill="#29223e" stroke="#c4b5fd" stroke-width="2"/><path d="M160 94L178 101V115C178 127 168 134 160 138C152 134 142 127 142 115V101Z" fill="none" stroke="#a7f3d0" stroke-width="2.5"/><path d="M151 115L157 121L169 109" fill="none" stroke="#a7f3d0" stroke-width="2.5"/>
+      </svg><div class="art-label">CONFIG / LOG / EVIDENCE</div></div>
     </div>
     """, unsafe_allow_html=True)
     st.subheader("Start an analysis")
@@ -635,7 +668,7 @@ def render_landing():
         ("TS", "Technical support file", "File explorer, health checks and diagnostic evidence", ".zip / .tar / .tgz / .tar.gz"),
     ]):
         with col:
-            st.markdown(f"""<div class="source-card"><div class="source-mark">{mark}</div>
+            st.markdown(f"""<div class="source-card source-{mark.lower()}"><div class="source-mark">{mark}</div>
             <h3>{name}</h3><p>{description}</p><span class="source-format">{formats}</span></div>""", unsafe_allow_html=True)
     st.subheader("Upload a file")
     # NOTE: type= is intentionally omitted. Streamlit's MIME whitelist
@@ -750,7 +783,7 @@ def main():
     # Topbar
     render_topbar()
 
-    mode = st.radio("Workspace", ["Configuration Reader / TSF", "Configuration Comparison", "Log Analyzer"], horizontal=True, key="workspace_mode")
+    mode = st.radio("Workspace", ["Configuration Reader / TSF", "Configuration Comparison", "Log Analyzer"], horizontal=True, key="workspace_mode", label_visibility="collapsed")
     st.caption({"Configuration Reader / TSF": "Inspect a configuration or technical support archive.", "Configuration Comparison": "Review differences between two configuration snapshots.", "Log Analyzer": "Explore diagnostic events, VPN sessions and connection evidence."}[mode])
     if mode == "Log Analyzer":
         render_sidebar(None)
