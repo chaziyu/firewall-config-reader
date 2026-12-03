@@ -252,6 +252,12 @@ def render_tsf_explorer(state: IndexState):
         unsafe_allow_html=True,
     )
 
+    mode = st.radio("TSF workspace", ["File Explorer", "Health Check"], horizontal=True, key="tsf_health_mode")
+    if mode == "Health Check":
+        from views.tsf_health import render_health
+        render_health(state)
+        return
+
     # ── Content-index progress banner ─────────────────────────────────────
     if not state.content_ready:
         pct = int(state.content_progress * 100)
