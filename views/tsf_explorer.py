@@ -252,10 +252,14 @@ def render_tsf_explorer(state: IndexState):
         unsafe_allow_html=True,
     )
 
-    mode = st.radio("TSF workspace", ["File Explorer", "Smart Search", "Health Check", "Log Analyzer", "Health Report", "TAC Evidence"], horizontal=True, key="tsf_health_mode")
-    if mode in ("Log Analyzer", "Health Report", "TAC Evidence"):
+    mode = st.radio("TSF workspace", ["File Explorer", "Smart Search", "Health Check", "Log Analyzer", "Evidence Search", "Health Report", "TAC Evidence"], horizontal=True, key="tsf_health_mode")
+    if mode == "Log Analyzer":
+        from views.readable_logs import render
+        render(state)
+        return
+    if mode in ("Evidence Search", "Health Report", "TAC Evidence"):
         from views.tsf_review import render
-        render(state, mode)
+        render(state, "Log Analyzer" if mode == "Evidence Search" else mode)
         return
     if mode == "Smart Search":
         from views.tsf_smart_search import render_smart_search
