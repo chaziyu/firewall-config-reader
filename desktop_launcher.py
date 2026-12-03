@@ -11,7 +11,7 @@ def main():
     sys.path.insert(0, str(root))
     sys.argv = ["streamlit", "run", str(root / "app.py"),
                 "--server.address=127.0.0.1", "--server.port=8501",
-                "--server.headless=false", "--browser.gatherUsageStats=false",
+                "--server.headless=" + ("true" if os.environ.get("FW_DESKTOP_SMOKE") == "1" else "false"), "--browser.gatherUsageStats=false",
                 "--server.fileWatcherType=none", "--server.runOnSave=false"]
     return cli.main()
 
