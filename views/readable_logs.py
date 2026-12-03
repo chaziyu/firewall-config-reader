@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 from tsf.readable_logs import scan, vpn_sessions
 from views.tsf_review import csv_bytes
+from tsf.diagnostic_findings import findings
 
 def render(state=None):
     st.header("Readable Log Analyzer")
@@ -38,13 +39,13 @@ def render(state=None):
     query=st.text_input("Search event or raw evidence")
     filtered=[r for r in rows if r['Category'] in chosen and r['Level'] in severity and query.casefold() in r['Text'].casefold()]
     st.metric("Matching lines",len(filtered))
-    overview,timeline,sessions,raw=st.tabs(["Overview","Event timeline","VPN sessions","Original evidence"])
+    overview,timeline,sessions,diagnostics,raw=st.tabs(["Overview","Event timeline","VPN sessions","Diagnostic findings","Original evidence"])
     with overview:
         st.bar_chart(pd.Series([r['Category'] for r in filtered],dtype='str').value_counts())
         st.caption("Categories are format/keyword hints, not confirmed diagnoses.")
     with timeline:
         cols=['Timestamp','Level','Category','Event','State','Source','Destination','Session','Trace','Line']
-        st.dataframe(pd.DataFrame(filtered,columns=cols),hide_index=True)
+        st.dataframe(pd.DataFrame(sorted(filtered,key=lambda r:(not bool(r["Timestamp"]),r["Timestamp"],r["Line"])),columns=cols),hide_index=True)
     with sessions:
         pairs=vpn_sessions(rows)
         st.caption("Completed connection pairs in the parsed file; duplicate disconnects ignored. Overlapping connections cannot be distinguished reliably.")
@@ -52,6 +53,16 @@ def render(state=None):
             st.dataframe(pairs,hide_index=True)
             st.bar_chart(pd.DataFrame(pairs)['Seconds'])
         else: st.info("No complete SSL VPN status pairs found.")
+    with diagnostics:
+        observed=findings(filtered)
+        st.caption("Explicit text indicators only. A finding is not a confirmed root cause; missing evidence is not proof of health.")
+        st.metric("Matched observations",len(observed))
+        if observed:
+            df=pd.DataFrame(observed)
+            st.dataframe(df.groupby(["Category","Observation"]).size().reset_index(name="Count"),hide_index=True)
+            st.dataframe(df,hide_index=True)
+            st.download_button("Export observations",csv_bytes(observed),"diagnostic_findings.csv","text/csv",on_click="ignore")
+        else: st.info("No supported diagnostic indicators matched the current filters.")
     with raw:
         page=st.number_input("Page",min_value=1,max_value=max(1,(len(filtered)+99)//100),step=1)
         for r in filtered[(page-1)*100:page*100]:
