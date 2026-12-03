@@ -252,7 +252,11 @@ def render_tsf_explorer(state: IndexState):
         unsafe_allow_html=True,
     )
 
-    mode = st.radio("TSF workspace", ["File Explorer", "Health Check"], horizontal=True, key="tsf_health_mode")
+    mode = st.radio("TSF workspace", ["File Explorer", "Smart Search", "Health Check"], horizontal=True, key="tsf_health_mode")
+    if mode == "Smart Search":
+        from views.tsf_smart_search import render_smart_search
+        render_smart_search(state)
+        return
     if mode == "Health Check":
         from views.tsf_health import render_health
         render_health(state)
