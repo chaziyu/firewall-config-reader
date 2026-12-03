@@ -3,6 +3,8 @@ import pandas as pd
 from tsf.readable_logs import scan, vpn_sessions
 from views.tsf_review import csv_bytes
 from tsf.diagnostic_findings import findings
+from tsf.log_bundle import bundle
+from views.health_exports import excel_report, word_report, pdf_report
 
 def render(state=None):
     st.header("Readable Log Analyzer")
@@ -11,7 +13,7 @@ def render(state=None):
     if st.session_state.get('readable_root')!=root:
         st.session_state.pop('readable_result',None)
         st.session_state['readable_root']=root
-    upload=st.file_uploader("Upload diagnostic text",type=['txt','log','csv','out'],key='readable_upload')
+    upload=st.file_uploader("Upload diagnostic text",type=['txt','log','csv','out','zip','tar','tgz','gz'],key='readable_upload')
     path=None
     if state:
         paths=sorted(state.file_index)
@@ -19,7 +21,15 @@ def render(state=None):
     if st.button("Parse log",key='readable_parse'):
         if upload:
             upload.seek(0)
-            result=scan(upload,upload.name)
+            try:
+                if upload.name.lower().endswith(('.zip','.tar','.tgz','.tar.gz')):
+                    result=bundle(upload,upload.name)
+                else:
+                    result=scan(upload,upload.name)
+            except Exception as exc:
+                st.session_state.pop('readable_result',None)
+                st.error("Unable to read diagnostic file: "+type(exc).__name__)
+                return
         elif path:
             entry=state.file_index[path]
             with open(entry.abs_path,'rb') as f: result=scan(f,path)
@@ -44,7 +54,7 @@ def render(state=None):
         st.bar_chart(pd.Series([r['Category'] for r in filtered],dtype='str').value_counts())
         st.caption("Categories are format/keyword hints, not confirmed diagnoses.")
     with timeline:
-        cols=['Timestamp','Level','Category','Event','State','Source','Destination','Session','Trace','Line']
+        cols=['File','Timestamp','Level','Category','Event','State','Source','Destination','Session','Trace','Line']
         st.dataframe(pd.DataFrame(sorted(filtered,key=lambda r:(not bool(r["Timestamp"]),r["Timestamp"],r["Line"])),columns=cols),hide_index=True)
     with sessions:
         pairs=vpn_sessions(rows)
@@ -69,4 +79,19 @@ def render(state=None):
             with st.expander(f"{r['Line']} | {r['Event'][:120]}"):
                 st.code(r['Text'],language=None)
     st.caption("Credential masking is best effort; review exports before sharing.")
+    if st.button("Clear parsed results"):
+        st.session_state.pop('readable_result',None)
+        st.session_state.pop('log_report',None)
+        st.rerun()
+    with st.expander("Diagnostic report"):
+        customer=st.text_input("Site / case reference")
+        fmt=st.selectbox("Format",["Excel","Word","PDF"])
+        if st.button("Prepare diagnostic report"):
+            report_rows=[{"Metric":o["Observation"],"Value":o["Timestamp"],"Status":"Observation","Source":o["File"],"Line":o["Line"],"Command":o["Category"],"Evidence":o["Evidence"]} for o in findings(filtered)[:1000]]
+            fn,ext,mime={"Excel":(excel_report,"xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),"Word":(word_report,"docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document"),"PDF":(pdf_report,"pdf","application/pdf")}[fmt]
+            try:
+                data=fn(report_rows,len({r["File"] for r in rows}),0,customer+" | Diagnostic observations (maximum 1000; partial input possible)")
+                st.download_button("Download report",data,"diagnostic_report."+ext,mime,on_click="ignore")
+            except Exception as exc:
+                st.error("Report generation failed: "+type(exc).__name__)
     st.download_button("Export filtered events",csv_bytes(filtered),"readable_events.csv","text/csv",on_click="ignore")
