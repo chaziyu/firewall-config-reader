@@ -1,0 +1,19 @@
+"""Portable local Streamlit launcher."""
+import os
+import sys
+from pathlib import Path
+from multiprocessing import freeze_support
+
+def main():
+    freeze_support()
+    from streamlit.web import cli
+    root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    sys.path.insert(0, str(root))
+    sys.argv = ["streamlit", "run", str(root / "app.py"),
+                "--server.address=127.0.0.1", "--server.port=8501",
+                "--server.headless=false", "--browser.gatherUsageStats=false",
+                "--server.fileWatcherType=none", "--server.runOnSave=false"]
+    return cli.main()
+
+if __name__ == "__main__":
+    main()
