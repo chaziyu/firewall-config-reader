@@ -7,6 +7,7 @@ import os
 import time
 import base64
 import hashlib
+from html import escape
 from pathlib import Path
 
 import streamlit as st
@@ -558,6 +559,33 @@ def inject_css():
     ::-webkit-scrollbar-track {{ background: {bg}; }}
     ::-webkit-scrollbar-thumb {{ background: {border}; border-radius: 3px; }}
     ::-webkit-scrollbar-thumb:hover {{ background: {text2}; }}
+
+    /* Workbench design system */
+    .block-container {{ padding: 2rem clamp(1rem, 3vw, 3rem) 3rem !important; max-width: 1600px !important; }}
+    header {{ visibility: visible !important; background: transparent !important; }}
+    .product-header {{ display:flex; align-items:center; gap:12px; padding: 8px 0 20px; border-bottom:1px solid {border}; }}
+    .product-mark,.source-mark {{ display:grid; place-items:center; background:{accent}22; color:{accent2}; border:1px solid {accent}55; border-radius:12px; width:42px; height:42px; font-weight:750; }}
+    .product-header strong {{ font-size:19px; letter-spacing:-.5px; }}
+    .product-header small {{ display:block; color:{text2}; font-size:10px; letter-spacing:1.5px; margin-top:3px; }}
+    .workspace-hero {{ background:linear-gradient(115deg,{bg2},{accent}12); border:1px solid {border}; border-radius:18px; padding:clamp(22px,4vw,48px); margin:12px 0 22px; }}
+    .workspace-hero h1 {{ color:{text}; font-size:clamp(27px,4vw,44px); letter-spacing:-1.4px; line-height:1.15; margin:12px 0; }}
+    .workspace-hero p,.source-card p {{ color:{text2}; line-height:1.6; }}
+    .eyebrow {{ color:{accent2}; font-size:11px; font-weight:700; letter-spacing:1.5px; }}
+    .source-card {{ background:{bg2}; border:1px solid {border}; border-radius:14px; padding:20px; min-height:205px; }}
+    .source-card h3 {{ font-size:17px; color:{text}; margin:12px 0 4px; }}
+    .source-card p {{ font-size:13px; margin:0 0 12px; }}
+    .source-format {{ font-family:monospace; font-size:12px; color:{accent2}; overflow-wrap:anywhere; }}
+    .stButton button,.stDownloadButton button {{ border:1px solid {border} !important; background:{bg2} !important; color:{text} !important; min-height:40px; white-space:normal !important; }}
+    .stButton button[kind="primary"] {{ background:{accent} !important; color:white !important; }}
+    .stButton button:hover,.stDownloadButton button:hover {{ border-color:{accent} !important; transform:none; box-shadow:none !important; }}
+    button:focus-visible, input:focus-visible, [role="tab"]:focus-visible {{ outline:2px solid {accent2} !important; outline-offset:3px; }}
+    [data-testid="stRadio"] [role="radiogroup"] {{ gap:12px; flex-wrap:wrap; }}
+    [data-testid="stRadio"] [role="radiogroup"] label {{ padding:8px 12px; border:1px solid {border}; border-radius:9px; background:{bg2}; }}
+    [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) {{ border-color:{accent}; background:{accent}16; }}
+    [data-testid="stFileUploader"] {{ padding:16px !important; border:1px solid {border} !important; }}
+    [data-testid="stFileUploaderDropzone"] {{ background:{bg3} !important; border:1px dashed {border}; border-radius:10px; }}
+    [data-testid="stMetric"] {{ padding:18px !important; border-radius:14px !important; }}
+    @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ animation:none !important; transition:none !important; }} }}
     </style>
     """,
         unsafe_allow_html=True,
@@ -566,218 +594,50 @@ def inject_css():
 
 # ── Topbar with theme toggle ──────────────────────────────────────────────────
 def render_topbar():
-    theme = st.session_state.get("theme", "dark")
-    icon = "☀️" if theme == "dark" else "🌙"
-    label = "Light" if theme == "dark" else "Dark"
-
-    # Fixed-width columns so buttons never wrap/reshape at narrow viewports
-    col1, col2 = st.columns([8, 2])
-    with col1:
-        st.markdown(
-            """
-        <div class="fw-topbar-brand">
-            🔥 <span>Firewall</span> Config Reader
-            <span style="font-size:11px;background:#3a7bd522;color:#58a6ff;
-                         padding:2px 8px;border-radius:10px;margin-left:8px;
-                         border:1px solid #3a7bd544;font-weight:500">
-                Enterprise
-            </span>
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
-    with col2:
-        if st.button(
-            f"{icon} {label}", key="theme_toggle", help="Toggle Dark / Light mode"
-        ):
-            st.session_state.theme = "light" if theme == "dark" else "dark"
-            st.rerun()
+    st.markdown("""
+    <div class="product-header"><div class="product-mark">F</div>
+    <div><strong>Firewall Config Reader</strong><small>NETWORK SECURITY WORKBENCH</small></div></div>
+    """, unsafe_allow_html=True)
 
 
-# ── Sidebar navigation ────────────────────────────────────────────────────────
 def render_sidebar(vendor: str | None):
     with st.sidebar:
-        # Logo area
-        st.markdown(
-            """
-        <div class="sidebar-logo">
-            <div style="font-size:36px">🔥</div>
-            <h2>FW Config Reader</h2>
-            <p>Enterprise Security Analysis</p>
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
-
+        st.caption("WORKSPACE STATUS")
         if vendor:
-            st.markdown(
-                f"""
-            <div style="background:#3a7bd522;border:1px solid #3a7bd544;
-                        border-radius:8px;padding:8px 12px;margin-bottom:16px;
-                        font-size:12px;color:#58a6ff;display:flex;
-                        align-items:center;gap:6px">
-                <span class="status-dot-live"></span>
-                {vendor} config loaded
-            </div>
-            """,
-                unsafe_allow_html=True,
-            )
-
-        st.markdown("**Navigation**")
-        # These just display — actual navigation uses Streamlit tabs in main content
-        nav_items = []
-        if vendor == "Palo Alto":
-            nav_items = [
-                ("🏠", "Dashboard"),
-                ("📋", "Policies"),
-                ("📦", "Objects"),
-                ("🌐", "Network"),
-                ("⚙️", "Device"),
-            ]
-        elif vendor == "FortiGate":
-            nav_items = [
-                ("🏠", "Summary"),
-                ("🔌", "Interfaces"),
-                ("🌐", "Network"),
-                ("📋", "Policy & Objects"),
-                ("🔍", "Policy Lookup"),
-                ("🔒", "Security"),
-                ("🔑", "VPN"),
-                ("👤", "User & Auth"),
-                ("📡", "WiFi & Switch"),
-                ("💻", "System"),
-                ("📊", "Log & Report"),
-            ]
-        elif vendor == "TSF":
-            nav_items = [
-                ("🗂️", "Explorer"),
-                ("🔎", "Filename Search"),
-                ("📜", "Content Search"),
-            ]
-        for icon, name in nav_items:
-            st.markdown(
-                f"""
-            <div class="nav-item">
-                <span>{icon}</span>
-                <span>{name}</span>
-            </div>
-            """,
-                unsafe_allow_html=True,
-            )
-
-        st.markdown("---")
-        st.markdown(
-            f"""
-        <div style="font-size:11px;color:#8b949e;padding:4px 0;line-height:1.8">
-            <div>📅 Session: {time.strftime('%Y-%m-%d %H:%M')}</div>
-            <div>🔐 OWASP hardened</div>
-            <div>⚡ v2.0.0</div>
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
+            st.success("TSF archive loaded" if vendor == "TSF" else f"{vendor} configuration loaded")
+        else:
+            st.caption("Choose a workspace above to begin.")
+        st.divider()
+        st.caption("DISPLAY")
+        theme = st.session_state.get("theme", "dark")
+        if st.button("Switch to light mode" if theme == "dark" else "Switch to dark mode", key="theme_toggle", use_container_width=True):
+            st.session_state.theme = "light" if theme == "dark" else "dark"
+            st.rerun()
+        st.divider()
+        st.caption("DATA HANDLING")
+        st.caption("Use authorized, sanitized files. TSF archives may be extracted to temporary storage.")
+        st.caption("Local edition processes files on your computer; hosted edition processes files on the server.")
 
 
 def render_landing():
-    assets = Path(__file__).parent / "assets"
-
-    st.markdown(
-        """
-    <div style="text-align:center;padding:40px 0 32px">
-        <div style="font-size:52px;margin-bottom:16px">🔥</div>
-        <h1 style="font-size:32px;font-weight:800;letter-spacing:-1px;margin:0 0 10px">
-            Firewall Config Reader
-        </h1>
-        <p style="font-size:16px;color:#8b949e;max-width:560px;margin:0 auto">
-            Upload your firewall configuration backup or TSF package to begin analysis.
-            Supports Palo Alto PAN-OS, FortiGate FortiOS, and Palo Alto TSF archives.
-        </p>
+    st.markdown("""
+    <div class="workspace-hero">
+      <div class="eyebrow">CONFIGURATION &amp; SUPPORT FILES</div>
+      <h1>Understand your firewall.</h1>
+      <p>Inspect configurations, explore technical support files and turn diagnostic evidence into readable findings.</p>
     </div>
-    """,
-        unsafe_allow_html=True,
-    )
-
-    # Vendor cards with logos
-    c1, spacer, c2, spacer2, c3 = st.columns([4, 0.5, 4, 0.5, 4])
-
-    def _img_b64(path: Path) -> str | None:
-        if path.exists():
-            return base64.b64encode(path.read_bytes()).decode()
-        return None
-
-    with c1:
-        pa_b64 = _img_b64(assets / "paloalto_logo.png")
-        if pa_b64:
-            img_html = f'<img src="data:image/png;base64,{pa_b64}" style="max-height:64px;max-width:180px;object-fit:contain">'
-        else:
-            img_html = '<div style="font-size:14px;color:#58a6ff;background:#3a7bd522;padding:10px 20px;border-radius:8px;border:1px dashed #3a7bd5">📁 Add paloalto_logo.png<br>to assets/ folder</div>'
-
-        st.markdown(
-            f"""
-        <div class="vendor-card">
-            {img_html}
-            <h3>Palo Alto Networks</h3>
-            <p>PAN-OS .xml backup files</p>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:4px">
-                <span class="fw-badge fw-badge-info">PAN-OS 10.x+</span>
-                <span class="fw-badge fw-badge-info">.xml</span>
-            </div>
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
-
-    with c2:
-        fg_b64 = _img_b64(assets / "fortigate_logo.png")
-        if fg_b64:
-            img_html = f'<img src="data:image/png;base64,{fg_b64}" style="max-height:64px;max-width:180px;object-fit:contain">'
-        else:
-            img_html = '<div style="font-size:14px;color:#e87722;background:#e8772218;padding:10px 20px;border-radius:8px;border:1px dashed #e87722">📁 Add fortigate_logo.png<br>to assets/ folder</div>'
-
-        st.markdown(
-            f"""
-        <div class="vendor-card">
-            {img_html}
-            <h3>FortiGate</h3>
-            <p>FortiOS .conf backup files</p>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:4px">
-                <span class="fw-badge fw-badge-warn">FortiOS 6.x/7.x</span>
-                <span class="fw-badge fw-badge-warn">.conf .txt</span>
-            </div>
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
-
-    with c3:
-        st.markdown(
-            f"""
-        <div class="vendor-card">
-            <div style="font-size:40px">🗂️</div>
-            <h3>Palo Alto TSF</h3>
-            <p>Technical Support File package</p>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:4px">
-                <span class="fw-badge fw-badge-info">TSF Archive</span>
-                <span class="fw-badge fw-badge-info">.zip .tar .tgz .tar.gz</span>
-            </div>
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
-
-    st.markdown("<div style='height:24px'></div>", unsafe_allow_html=True)
-
-    # Upload zone
-    st.markdown(
-        """
-    <div class="fw-section-header">
-        <div class="dot"></div>
-        Upload Configuration or TSF Package
-    </div>
-    """,
-        unsafe_allow_html=True,
-    )
-
+    """, unsafe_allow_html=True)
+    st.subheader("Start an analysis")
+    st.caption("Choose a supported file below. The reader detects the format automatically.")
+    for col, (mark, name, description, formats) in zip(st.columns(3), [
+        ("PA", "Palo Alto Networks", "Policies, objects, network and device settings", ".xml"),
+        ("FG", "FortiGate", "Interfaces, policies, VPN and system settings", ".conf / .txt"),
+        ("TS", "Technical support file", "File explorer, health checks and diagnostic evidence", ".zip / .tar / .tgz / .tar.gz"),
+    ]):
+        with col:
+            st.markdown(f"""<div class="source-card"><div class="source-mark">{mark}</div>
+            <h3>{name}</h3><p>{description}</p><span class="source-format">{formats}</span></div>""", unsafe_allow_html=True)
+    st.subheader("Upload a file")
     # NOTE: type= is intentionally omitted. Streamlit's MIME whitelist
     # rejects legitimate ZIP variants (application/x-compressed,
     # application/x-zip-compressed, octet-stream, etc.) that browsers
@@ -793,21 +653,7 @@ def render_landing():
     )
 
     if uploaded is None:
-        st.markdown(
-            """
-        <div style="text-align:center;padding:16px;color:#8b949e;font-size:13px">
-            <div style="display:flex;align-items:center;justify-content:center;gap:16px;
-                        flex-wrap:wrap;margin-top:8px">
-                <span>📂 Config: max 50 MB | TSF archive: max 500 MB</span>
-                <span>•</span>
-                <span>🔒 Files processed in-memory / temp disk only</span>
-                <span>•</span>
-                <span>🗑️ Session cleared on browser close</span>
-            </div>
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
+        st.caption("Configuration limit: 50 MB · TSF archive limit: 500 MB. Use authorized, sanitized files.")
 
     return uploaded
 
@@ -905,7 +751,7 @@ def main():
     render_topbar()
 
     mode = st.radio("Workspace", ["Configuration Reader / TSF", "Configuration Comparison", "Log Analyzer"], horizontal=True, key="workspace_mode")
-    st.caption("Firewall Config Reader · Configuration Comparison available")
+    st.caption({"Configuration Reader / TSF": "Inspect a configuration or technical support archive.", "Configuration Comparison": "Review differences between two configuration snapshots.", "Log Analyzer": "Explore diagnostic events, VPN sessions and connection evidence."}[mode])
     if mode == "Log Analyzer":
         render_sidebar(None)
         from views.readable_logs import render
@@ -968,7 +814,7 @@ def main():
             f"""
         <div class="fw-section-header">
             <div class="dot"></div>
-            {vendor} — {st.session_state.get('filename','config')}
+            {vendor} — {escape(str(st.session_state.get('filename','config')))}
         </div>
         """,
             unsafe_allow_html=True,
@@ -1164,7 +1010,7 @@ def _render_tsf_session():
             f"""
         <div class="fw-section-header">
             <div class="dot"></div>
-            TSF Package — {st.session_state.get('tsf_filename', 'package.zip')}
+            TSF Package — {escape(str(st.session_state.get('tsf_filename', 'package.zip')))}
         </div>
         """,
             unsafe_allow_html=True,
