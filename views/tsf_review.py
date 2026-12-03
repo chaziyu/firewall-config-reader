@@ -69,6 +69,20 @@ def render(state, mode):
         st.metric("Review findings",sum(r["Status"].startswith(("Warning","Critical")) for r in rows))
         st.caption(f"{skipped} candidates skipped. Offline snapshot; unknown is not healthy.")
         st.dataframe(rows,hide_index=True)
+        from views.health_exports import excel_report, word_report, pdf_report
+        customer = st.text_input("Customer / site (optional)")
+        fmt = st.selectbox("Report format", ["Excel", "Word", "PDF"])
+        if st.button("Generate formatted report"):
+            fn, ext, mime = {
+                "Excel": (excel_report, "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                "Word": (word_report, "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+                "PDF": (pdf_report, "pdf", "application/pdf"),
+            }[fmt]
+            try:
+                data = fn(rows, scanned, skipped, customer)
+                st.download_button("Download formatted report", data, "health_report."+ext, mime, on_click="ignore")
+            except Exception as exc:
+                st.error("Report generation failed: "+type(exc).__name__)
         st.download_button("Download health report CSV",csv_bytes(rows),"health_report.csv","text/csv",on_click="ignore")
     else:
         saved = st.session_state.get("review_events")
