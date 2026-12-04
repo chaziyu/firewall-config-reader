@@ -34,7 +34,7 @@ jobs:
       - name: Package release
         shell: pwsh
         run: |
-          Compress-Archive -Path app.py,requirements.txt,parsers,tsf,views -DestinationPath FirewallConfigReader-app.zip
+          Compress-Archive -Path app.py,requirements.txt,parsers,tsf,views,assets -DestinationPath FirewallConfigReader-app.zip
           Compress-Archive -Path FirewallConfigReader.bat,windows_launcher.py,WINDOWS_LOCAL.md -DestinationPath FirewallConfigReader-Windows.zip
       - name: Publish tested release
         shell: pwsh

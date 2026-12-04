@@ -603,6 +603,8 @@ def inject_css():
     .art-label {{ color:#d6c8ff; text-align:center; letter-spacing:2px; font-size:10px; }}
     .source-card {{ border-top:3px solid {accent}; padding:22px; min-height:215px; box-shadow:0 8px 24px #0000000d; }}
     .source-pa {{ border-top-color:#e99b69; }} .source-fg {{ border-top-color:#d98cb9; }} .source-ts {{ border-top-color:#75cba5; }}
+    .vendor-logo {{ display:flex; align-items:center; justify-content:center; width:100%; max-width:190px; height:56px; padding:8px 12px; background:#ffffff; border:1px solid #e4e1eb; border-radius:9px; box-sizing:border-box; }}
+    .vendor-logo img {{ display:block; max-width:100%; max-height:100%; object-fit:contain; }}
     .source-pa .source-mark {{ color:#f6bd98; background:#a75c3222; border-color:#a75c3266; }}
     .source-fg .source-mark {{ color:{accent2}; background:{accent}22; }}
     .source-ts .source-mark {{ color:{success}; background:{success}15; border-color:{success}55; }}
@@ -646,6 +648,19 @@ def render_sidebar(vendor: str | None):
         st.caption("Local edition processes files on your computer; hosted edition processes files on the server.")
 
 
+def vendor_card_mark(mark):
+    filename = {"PA": "paloalto_logo.png", "FG": "fortigate_logo.png"}.get(mark)
+    if filename:
+        path = Path(__file__).resolve().parent / "assets" / filename
+        try:
+            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+            alt = "Palo Alto Networks" if mark == "PA" else "FortiGate"
+            return f'<div class="vendor-logo"><img src="data:image/png;base64,{encoded}" alt="{alt} logo"></div>'
+        except OSError:
+            pass
+    return f'<div class="source-mark">{escape(mark)}</div>'
+
+
 def render_landing():
     st.markdown("""
     <div class="workspace-hero">
@@ -668,7 +683,7 @@ def render_landing():
         ("TS", "Technical support file", "File explorer, health checks and diagnostic evidence", ".zip / .tar / .tgz / .tar.gz"),
     ]):
         with col:
-            st.markdown(f"""<div class="source-card source-{mark.lower()}"><div class="source-mark">{mark}</div>
+            st.markdown(f"""<div class="source-card source-{mark.lower()}">{vendor_card_mark(mark)}
             <h3>{name}</h3><p>{description}</p><span class="source-format">{formats}</span></div>""", unsafe_allow_html=True)
     st.subheader("Upload a file")
     # NOTE: type= is intentionally omitted. Streamlit's MIME whitelist
