@@ -1,4 +1,4 @@
-name: Portable Windows EXE
+name: Windows EXE & Installer
 on:
   push:
     branches: [main]
@@ -21,7 +21,7 @@ jobs:
       - run: .\.ci-venv\Scripts\python.exe -m pip check
       - run: .\.ci-venv\Scripts\python.exe -m unittest discover -s tests -p 'test_*.py'
       - run: Set-Content -Path build_version.txt -Value $env:GITHUB_SHA
-      - run:  .\.ci-venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --name FirewallConfigReader --collect-all streamlit --collect-all uvicorn --collect-all starlette --collect-all anyio --collect-all websockets --collect-all httptools --collect-all pandas --collect-all openpyxl --collect-all pyarrow --collect-all altair --collect-all reportlab --collect-all docx --collect-all parsers --collect-all tsf --collect-all views --recursive-copy-metadata streamlit --add-data "app.py;." --add-data "parsers;parsers" --add-data "tsf;tsf" --add-data "views;views" --add-data "assets;assets" --add-data "build_version.txt;." desktop_launcher.py
+      - run:  .\.ci-venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --name FirewallConfigReader --collect-all streamlit --collect-all uvicorn --collect-all starlette --collect-all anyio --collect-all websockets --collect-all httptools --collect-all pandas --collect-all openpyxl --collect-all pyarrow --collect-all altair --collect-all reportlab --collect-all docx --collect-all parsers --collect-all tsf --collect-all utils --collect-all views --recursive-copy-metadata streamlit --add-data "app.py;." --add-data "parsers;parsers" --add-data "tsf;tsf" --add-data "utils;utils" --add-data "views;views" --add-data "assets;assets" --add-data ".streamlit;.streamlit" --add-data "build_version.txt;." desktop_launcher.py
       - name: Local server smoke test
         shell: pwsh
         run: |
@@ -45,6 +45,11 @@ jobs:
             Get-Content startup-out.txt -ErrorAction SilentlyContinue
             Get-Content startup-err.txt -ErrorAction SilentlyContinue
           }
+      - name: Build Option 2 Inno Setup Installer
+        shell: cmd
+        run: |
+          call installer\build_windows_installer.bat
+          if not exist "dist\FirewallConfigReader-Setup.exe" exit /b 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -53,11 +58,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: FirewallConfigReader-Windows
-          path: dist/FirewallConfigReader.exe
+          path: |
+            dist/FirewallConfigReader.exe
+            dist/FirewallConfigReader-Setup.exe
           if-no-files-found: error
-      - name: Publish tested EXE
+      - name: Publish tested EXE and Installer
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "exe-$env:GITHUB_SHA" dist/FirewallConfigReader.exe --target "$env:GITHUB_SHA" --title "Windows EXE $($env:GITHUB_SHA.Substring(0,7))" --generate-notes --latest
+          gh release create "exe-$env:GITHUB_SHA" dist/FirewallConfigReader.exe dist/FirewallConfigReader-Setup.exe --target "$env:GITHUB_SHA" --title "Windows EXE & Installer $($env:GITHUB_SHA.Substring(0,7))" --generate-notes --latest

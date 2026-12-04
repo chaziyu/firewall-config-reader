@@ -63,6 +63,7 @@ echo [5/6] Copying application files into %APP_DIR%...
 copy /y "%REPO_ROOT%\app.py" "%APP_DIR%\" >nul
 copy /y "%REPO_ROOT%\windows_desktop_launcher.py" "%APP_DIR%\" >nul
 if exist "%REPO_ROOT%\desktop_updates.py" copy /y "%REPO_ROOT%\desktop_updates.py" "%APP_DIR%\" >nul
+if exist "%REPO_ROOT%\build_version.txt" copy /y "%REPO_ROOT%\build_version.txt" "%APP_DIR%\" >nul
 copy /y "%REPO_ROOT%\installer\LaunchFirewallConfigReader.bat" "%BUILD_DIR%\" >nul
 
 for %%D in (.streamlit assets parsers tsf utils views) do (
