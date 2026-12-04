@@ -48,7 +48,7 @@ def render_bgp(fg):
         })
         # Drop all-empty columns
         df = df.loc[:, (df != "").any(axis=0)]
-        st.dataframe(df, use_container_width=True, hide_index=True)
+        st.dataframe(df, width="stretch", hide_index=True)
         render_csv_button(rows, filename="bgp_neighbors.csv",
                           label="⬇️ Export BGP Neighbors CSV", key="bgp_csv")
     else:
@@ -58,10 +58,10 @@ def render_bgp(fg):
     redist = data.get("redistribute", [])
     if redist:
         with st.expander("Redistribute"):
-            st.dataframe(pd.DataFrame(redist), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(redist), width="stretch", hide_index=True)
 
     # Networks
     networks = data.get("networks", [])
     if networks:
         with st.expander("BGP Networks"):
-            st.dataframe(pd.DataFrame(networks), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(networks), width="stretch", hide_index=True)

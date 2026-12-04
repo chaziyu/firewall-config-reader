@@ -4,32 +4,38 @@ import streamlit as st
 import pandas as pd
 from parsers.palo_policies import PaloPoliciesParser
 from views.table_utils import st_table
+from views.ui_theme import get_palette, lazy_tabs
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
 
 def _legend():
     st.markdown(
-        '<div style="display:flex;gap:14px;margin-bottom:8px;font-size:12px;flex-wrap:wrap">'
-        "<span>⬜ Enabled</span>"
-        "<span>🔴 Disabled</span>"
-        "<span>🟣 Panorama</span>"
+        '<div style="display:flex;gap:12px;margin-bottom:8px;font-size:12px;flex-wrap:wrap">'
+        '<span class="fw-badge fw-badge-neutral">Enabled</span>'
+        '<span class="fw-badge fw-badge-deny">Disabled</span>'
+        '<span class="fw-badge fw-badge-info">Panorama</span>'
         "</div>",
         unsafe_allow_html=True,
     )
 
 
 def _policy_style(df: pd.DataFrame):
-    """Returns a style_fn that colours disabled/panorama rows."""
+    """Returns a style_fn that colours disabled/panorama rows using active theme tokens."""
+    pal = get_palette()
     disabled_mask = df.get("_disabled", pd.Series([False] * len(df))).tolist()
     panorama_mask = df.get("_panorama", pd.Series([False] * len(df))).tolist()
 
     def _fn(row):
         idx = row.name
         if idx < len(disabled_mask) and disabled_mask[idx]:
-            return ["background-color:#fdecea;color:#999"] * len(row)
+            return [
+                f"background-color:{pal['row_disabled_bg']};color:{pal['row_disabled_fg']}"
+            ] * len(row)
         if idx < len(panorama_mask) and panorama_mask[idx]:
-            return ["background-color:#f3e5f5"] * len(row)
+            return [
+                f"background-color:{pal['row_panorama_bg']};color:{pal['row_panorama_fg']}"
+            ] * len(row)
         return [""] * len(row)
 
     return _fn
@@ -117,9 +123,7 @@ def _test_match_widget(parser, policy_type):
 
 
 def render_pa_policies(parser: PaloPoliciesParser):
-    st.markdown("### 📋 Policies")
-
-    tabs = st.tabs(
+    tab = lazy_tabs(
         [
             "Security",
             "NAT",
@@ -131,42 +135,37 @@ def render_pa_policies(parser: PaloPoliciesParser):
             "Authentication",
             "DoS Protection",
             "SD-WAN",
-        ]
+        ],
+        key="pa_pol_tab",
     )
 
-    with tabs[0]:
-        st.markdown("#### 🛡️ Security Policies")
+    if tab == "Security":
         _legend()
         _test_match_widget(parser, "security")
         _show_policy(parser.get_security_rules(), "pa_security_rules", "Security rules")
 
-    with tabs[1]:
-        st.markdown("#### 🔄 NAT Rules")
+    elif tab == "NAT":
         _legend()
         _test_match_widget(parser, "nat")
         _show_policy(parser.get_nat_rules(), "pa_nat_rules", "NAT rules")
 
-    with tabs[2]:
-        st.markdown("#### 📶 QoS Rules")
+    elif tab == "QoS":
         _legend()
         _show_policy(parser.get_qos_rules(), "pa_qos_rules", "QoS rules")
 
-    with tabs[3]:
-        st.markdown("#### ↗️ Policy Based Forwarding")
+    elif tab == "Policy Based Forwarding":
         _legend()
         _test_match_widget(parser, "pbf")
         _show_policy(parser.get_pbf_rules(), "pa_pbf_rules", "PBF rules")
 
-    with tabs[4]:
-        st.markdown("#### 🔓 Decryption Policies")
+    elif tab == "Decryption":
         _legend()
         _test_match_widget(parser, "decryption")
         _show_policy(
             parser.get_decryption_rules(), "pa_decrypt_rules", "Decryption rules"
         )
 
-    with tabs[5]:
-        st.markdown("#### 🔭 Tunnel Inspection")
+    elif tab == "Tunnel Inspection":
         _legend()
         _show_policy(
             parser.get_tunnel_inspection_rules(),
@@ -174,26 +173,22 @@ def render_pa_policies(parser: PaloPoliciesParser):
             "Tunnel inspection rules",
         )
 
-    with tabs[6]:
-        st.markdown("#### 🔀 Application Override")
+    elif tab == "App Override":
         _legend()
         _show_policy(
             parser.get_app_override_rules(), "pa_appov_rules", "App override rules"
         )
 
-    with tabs[7]:
-        st.markdown("#### 🔑 Authentication")
+    elif tab == "Authentication":
         _legend()
         _test_match_widget(parser, "auth")
         _show_policy(parser.get_auth_rules(), "pa_auth_rules", "Authentication rules")
 
-    with tabs[8]:
-        st.markdown("#### 🛡️ DoS Protection")
+    elif tab == "DoS Protection":
         _legend()
         _test_match_widget(parser, "dos")
         _show_policy(parser.get_dos_rules(), "pa_dos_rules", "DoS rules")
 
-    with tabs[9]:
-        st.markdown("#### 🌐 SD-WAN Rules")
+    elif tab == "SD-WAN":
         _legend()
         _show_policy(parser.get_sdwan_rules(), "pa_sdwan_rules", "SD-WAN rules")

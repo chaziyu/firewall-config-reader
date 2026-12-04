@@ -32,7 +32,9 @@ def render_summary(parser, vendor="FortiGate"):
     except:
         firmware = "Unknown"
 
-    st.subheader("📊 Overview")
+    from views.ui_theme import render_section_heading
+
+    render_section_heading("Overview")
 
     col1, col2, col3 = st.columns(3)
 

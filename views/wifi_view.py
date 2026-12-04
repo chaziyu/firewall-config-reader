@@ -3,24 +3,20 @@
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
+from views.ui_theme import get_palette, get_theme_mode, lazy_tabs, render_badge
 
 
 def _toggle_badge(label, value):
     on = str(value).lower() in ["enable", "on", "1", "true"]
-    color = "#2ecc71" if on else "#e74c3c"
-    text = "ON" if on else "OFF"
+    badge = render_badge("ON" if on else "OFF", "allow" if on else "deny")
     st.markdown(
-        f'<span style="background:{color};color:white;padding:2px 10px;'
-        f'border-radius:12px;font-size:11px;font-weight:bold;margin-right:6px">{text}</span>'
-        f'<span style="font-size:13px">{label}</span>',
+        f'<div class="fw-kv-row"><span class="fw-kv-label">{label}</span>{badge}</div>',
         unsafe_allow_html=True,
     )
 
 
 def render_wifi(parser):
-    st.subheader("WiFi & Switch Controller")
-
-    tab_aps, tab_ssid, tab_ap_prof, tab_wids, tab_sw, tab_port, tab_nac = st.tabs(
+    tab = lazy_tabs(
         [
             "Managed FortiAPs",
             "SSIDs",
@@ -29,11 +25,11 @@ def render_wifi(parser):
             "Managed FortiSwitches",
             "Port Policies",
             "NAC Policies",
-        ]
+        ],
+        key="fg_wifi_tab",
     )
 
-    with tab_aps:
-        st.markdown("#### Managed FortiAPs")
+    if tab == "Managed FortiAPs":
         rows = parser.parse_managed_fortiaps()
         if rows:
             st_table(
@@ -42,13 +38,19 @@ def render_wifi(parser):
         else:
             st.info("No managed FortiAPs configured.")
 
-    with tab_ssid:
-        st.markdown("#### SSIDs")
+    elif tab == "SSIDs":
         rows = parser.parse_ssids()
+        pal = get_palette()
+        is_dark = get_theme_mode() == "dark"
+        dis_style = (
+            f"background-color:#3d2f18;color:{pal['text']}"
+            if is_dark
+            else "background-color:#fff3cd;color:#1c1829"
+        )
 
         def _hl_ssid(row):
             if str(row.get("Status", "")).lower() == "disable":
-                return ["background-color:#fff3cd"] * len(row)
+                return [dis_style] * len(row)
             return [""] * len(row)
 
         if rows:
@@ -58,7 +60,7 @@ def render_wifi(parser):
         else:
             st.info("No SSIDs configured.")
 
-    with tab_ap_prof:
+    elif tab == "FortiAP Profiles":
         st.markdown("#### FortiAP Profiles")
         rows = parser.parse_fortiap_profiles()
         if rows:
@@ -68,7 +70,7 @@ def render_wifi(parser):
         else:
             st.info("No FortiAP profiles configured.")
 
-    with tab_wids:
+    elif tab == "WIDS Profiles":
         st.markdown("#### WIDS Profiles")
         rows = parser.parse_wids_profiles()
         if rows:
@@ -76,7 +78,7 @@ def render_wifi(parser):
         else:
             st.info("No WIDS profiles configured.")
 
-    with tab_sw:
+    elif tab == "Managed FortiSwitches":
         st.markdown("#### Managed FortiSwitches")
         rows = parser.parse_managed_switches()
         if rows:
@@ -84,7 +86,7 @@ def render_wifi(parser):
         else:
             st.info("No managed FortiSwitches configured.")
 
-    with tab_port:
+    elif tab == "Port Policies":
         st.markdown("#### FortiSwitch Port Policies")
         rows = parser.parse_switch_port_policies()
         if not rows:
@@ -116,7 +118,7 @@ def render_wifi(parser):
                         "Override RADIUS Timeout", row.get("Override RADIUS", "Disable")
                     )
 
-    with tab_nac:
+    elif tab == "NAC Policies":
         st.markdown("#### NAC Policies")
         rows = parser.parse_nac_policies()
         if rows:

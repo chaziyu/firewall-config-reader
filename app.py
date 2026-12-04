@@ -1,31 +1,39 @@
 """
 app.py  –  Firewall Config Reader
-Enterprise-grade, cybersecurity-themed, dark-mode UI
+Unified dual-mode (Light / Dark) cybersecurity workbench UI
 """
 
 import os
 import time
-import base64
 import hashlib
 from html import escape
 from pathlib import Path
 
 import streamlit as st
 
-# TSF (Technical Support File) modules
-from tsf.extractor import validate_and_extract, cleanup_old_sessions
-from tsf.indexer import build_file_index, start_content_indexing, get_index
+from views.ui_theme import CachedParser, get_palette, get_theme_mode, set_theme_mode
 
 # ── Page config must be FIRST ────────────────────────────────────────────────
 st.set_page_config(
     page_title="Firewall Config Reader",
     page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
-# ── Security: basic session auth ─────────────────────────────────────────────
-_VALID_TOKENS = {}
+PA_SECTIONS = ["Dashboard", "Policies", "Objects", "Network", "Device"]
+FG_SECTIONS = [
+    "Summary",
+    "Interfaces",
+    "Network",
+    "Policy & Objects",
+    "Security",
+    "VPN",
+    "User & Auth",
+    "WiFi & Switch",
+    "System",
+    "Log & Report",
+]
 
 
 def _hash(pw: str) -> str:
@@ -41,14 +49,15 @@ def require_auth():
     if st.session_state.get("authenticated"):
         return True
 
+    pal = get_palette()
     st.markdown(
-        """
-    <div style="max-width:380px;margin:80px auto;background:#191921;
-                border:1px solid #393747;border-radius:14px;padding:36px">
+        f"""
+    <div style="max-width:380px;margin:80px auto;background:{pal['surface']};
+                border:1px solid {pal['border']};border-radius:14px;padding:36px">
         <div style="text-align:center;margin-bottom:24px">
             <span style="font-size:40px">🔒</span>
-            <h2 style="color:#f5f3ff;margin:8px 0 4px">Firewall Config Reader</h2>
-            <p style="color:#b3afc4;font-size:13px">Authentication required</p>
+            <h2 style="color:{pal['text']};margin:8px 0 4px">Firewall Config Reader</h2>
+            <p style="color:{pal['text_muted']};font-size:13px">Authentication required</p>
         </div>
     </div>
     """,
@@ -58,7 +67,7 @@ def require_auth():
     pw = st.text_input(
         "Password", type="password", key="auth_pw", placeholder="Enter access password"
     )
-    if st.button("Sign In", use_container_width=True):
+    if st.button("Sign In", width="stretch"):
         if _hash(pw) == _hash(pw_required):
             st.session_state.authenticated = True
             st.rerun()
@@ -70,214 +79,403 @@ def require_auth():
 
 # ── CSS injection ─────────────────────────────────────────────────────────────
 def inject_css():
-    theme = st.session_state.get("theme", "dark")
-    if theme == "dark":
-        bg = "#101015"
-        bg2 = "#191921"
-        bg3 = "#242430"
-        border = "#393747"
-        text = "#f5f3ff"
-        text2 = "#b3afc4"
-        accent = "#7551d6"
-        accent2 = "#c4b5fd"
-        success = "#3fb950"
-        warning = "#d29922"
-        danger = "#f85149"
-        card_bg = "#191921"
-    else:
-        bg = "#f5f3fa"
-        bg2 = "#ffffff"
-        bg3 = "#eeeaf6"
-        border = "#d8d1e6"
-        text = "#201b30"
-        text2 = "#625b73"
-        accent = "#6840bd"
-        accent2 = "#5632a0"
-        success = "#1a7f37"
-        warning = "#9a6700"
-        danger = "#cf222e"
-        card_bg = "#ffffff"
+    mode = get_theme_mode()
+    pal = get_palette(mode)
+
+    bg = pal["bg"]
+    surface = pal["surface"]
+    surface_alt = pal["surface_alt"]
+    sidebar_bg = pal["sidebar_bg"]
+    border = pal["border"]
+    text = pal["text"]
+    text_muted = pal["text_muted"]
+    accent = pal["accent"]
+    accent_hover = pal["accent_hover"]
+    accent_soft = pal["accent_soft"]
+    success = pal["success"]
+    warning = pal["warning"]
+    danger = pal["danger"]
+    info = pal["info"]
+    hover = pal["hover"]
+    selected = pal["selected"]
+    code_bg = pal["code_bg"]
 
     st.markdown(
         f"""
     <style>
+    :root {{
+        --fw-bg: {bg};
+        --fw-surface: {surface};
+        --fw-surface-alt: {surface_alt};
+        --fw-sidebar-bg: {sidebar_bg};
+        --fw-border: {border};
+        --fw-text: {text};
+        --fw-text-muted: {text_muted};
+        --fw-accent: {accent};
+        --fw-accent-hover: {accent_hover};
+        --fw-accent-soft: {accent_soft};
+        --fw-success: {success};
+        --fw-warning: {warning};
+        --fw-danger: {danger};
+        --fw-info: {info};
+        --fw-hover: {hover};
+        --fw-selected: {selected};
+        --fw-code-bg: {code_bg};
+    }}
+
     /* ── Root reset ──────────────────────────────────── */
     html, body, [class*="css"] {{
         font-family: 'Inter', 'Segoe UI', system-ui, sans-serif !important;
     }}
     .stApp {{
-        background: {bg} !important;
+        background: radial-gradient(ellipse at 95% 0%, {accent}12, transparent 36%), {bg} !important;
         color: {text} !important;
     }}
 
-    /* ── Hide default streamlit chrome ─────────────── */
-    #MainMenu, footer, header {{ visibility: hidden; }}
-    .block-container {{ padding-top: 1rem !important; max-width: 100% !important; }}
+    /* ── Chrome & main container ─────────────────────── */
+    [data-testid="stAppDeployButton"],
+    footer {{
+        display: none !important;
+        visibility: hidden !important;
+    }}
+    #MainMenu {{
+        visibility: visible !important;
+    }}
+    header,
+    [data-testid="stHeader"] {{
+        background: transparent !important;
+        pointer-events: none !important;
+    }}
+    header button,
+    header a,
+    [data-testid="stHeader"] button,
+    [data-testid="stHeader"] a,
+    [data-testid="stToolbar"],
+    [data-testid="stMainMenu"],
+    [data-testid="stExpandSidebarButton"],
+    [data-testid="stStatusWidget"] {{
+        pointer-events: auto !important;
+    }}
+    .block-container,
+    [data-testid="stMainBlockContainer"] {{
+        width: 100% !important;
+        max-width: 1600px !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        padding: 0.75rem clamp(1rem, 2.5vw, 2rem) 2rem !important;
+    }}
 
-    /* ── Custom topbar ──────────────────────────────── */
-    .fw-topbar {{
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        background: {bg2};
-        border-bottom: 1px solid {border};
-        padding: 12px 24px;
+    /* ── Sidebar ─────────────────────────────────────── */
+    [data-testid="stSidebar"] {{
+        background: {sidebar_bg} !important;
+        border-right: 1px solid {border} !important;
+    }}
+    [data-testid="stSidebar"][aria-expanded="true"] {{
+        min-width: 248px !important;
+        max-width: 268px !important;
+    }}
+    [data-testid="stSidebar"][aria-expanded="false"] {{
+        min-width: 0 !important;
+        border-right: none !important;
+    }}
+    [data-testid="stSidebarHeader"] {{
+        position: absolute !important;
+        top: 0.55rem !important;
+        right: 0.5rem !important;
+        z-index: 25 !important;
+        width: auto !important;
+        height: auto !important;
+        min-height: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        background: transparent !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stSidebarContent"] {{
+        position: relative !important;
+        padding: 0.5rem 0.85rem 1rem !important;
+        display: flex !important;
+        flex-direction: column !important;
+        height: 100% !important;
+    }}
+    [data-testid="stSidebarUserContent"] {{
+        flex: 1 1 auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+    }}
+    [data-testid="stSidebarUserContent"] > div,
+    [data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] {{
+        flex: 1 1 auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+    }}
+    .st-key-sidebar_footer {{
+        margin-top: auto !important;
+        padding-top: 10px !important;
+        border-top: 1px solid {border} !important;
+    }}
+    [data-testid="stSidebar"] hr {{
+        margin: 0.55rem 0 !important;
+        border-color: {border} !important;
+    }}
+    [data-testid="stSidebar"] .stButton button {{
+        min-height: 30px !important;
+        padding: 4px 10px !important;
+        font-size: 12.5px !important;
+    }}
+
+    .fw-brand-sidebar {{
         position: sticky;
         top: 0;
-        z-index: 1000;
-        margin: -1rem -1rem 1.5rem -1rem;
-    }}
-    .fw-topbar-brand {{
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-size: 17px;
-        font-weight: 700;
-        color: {text};
-        letter-spacing: -0.3px;
-    }}
-    .fw-topbar-brand span {{ color: {accent2}; }}
-    .fw-topbar-right {{
-        display: flex;
-        align-items: center;
-        gap: 16px;
-    }}
-
-    /* ── Theme toggle pill ──────────────────────────── */
-    .theme-toggle-wrapper {{
+        z-index: 10;
+        background: {sidebar_bg};
         display: flex;
         align-items: center;
         gap: 8px;
-        font-size: 13px;
-        color: {text2};
-    }}
-    .toggle-pill {{
-        position: relative;
-        width: 42px;
-        height: 22px;
-        background: {"#7551d6" if theme == "dark" else border};
-        border-radius: 11px;
-        cursor: pointer;
-        transition: background 0.25s;
-        display: inline-block;
-        vertical-align: middle;
-        border: none;
-    }}
-    .toggle-pill::after {{
-        content: "";
-        position: absolute;
-        top: 2px;
-        left: {"20px" if theme == "dark" else "2px"};
-        width: 18px;
-        height: 18px;
-        background: white;
-        border-radius: 50%;
-        transition: left 0.25s;
-        box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-    }}
-
-    /* ── Sidebar ────────────────────────────────────── */
-    [data-testid="stSidebar"] {{
-        background: {bg2} !important;
-        border-right: 1px solid {border} !important;
-        min-width: 220px !important;
-    }}
-    [data-testid="stSidebar"] .block-container {{
-        padding: 1.5rem 1rem !important;
-    }}
-    .sidebar-logo {{
-        text-align: center;
-        padding: 0 0 20px 0;
+        padding: 4px 32px 10px 2px;
+        margin-bottom: 6px;
         border-bottom: 1px solid {border};
-        margin-bottom: 20px;
     }}
-    .sidebar-logo h2 {{
-        font-size: 16px;
-        font-weight: 700;
-        color: {accent2};
-        margin: 10px 0 4px;
-        letter-spacing: -0.3px;
-    }}
-    .sidebar-logo p {{
-        font-size: 11px;
-        color: {text2};
-        margin: 0;
-    }}
-    .nav-item {{
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 9px 12px;
-        border-radius: 8px;
-        font-size: 13.5px;
-        color: {text2};
-        cursor: pointer;
-        transition: all 0.15s;
-        margin-bottom: 2px;
-        border: 1px solid transparent;
-    }}
-    .nav-item:hover {{
-        background: {bg3};
-        color: {text};
-        border-color: {border};
-    }}
-    .nav-item.active {{
-        background: {accent}22;
-        color: {accent2};
-        border-color: {accent}44;
-        font-weight: 600;
-    }}
-
-    /* ── Cards ──────────────────────────────────────── */
-    .fw-card {{
-        background: {card_bg};
-        border: 1px solid {border};
-        border-radius: 12px;
-        padding: 20px 24px;
-        margin-bottom: 16px;
-        transition: border-color 0.2s, box-shadow 0.2s;
-    }}
-    .fw-card:hover {{
-        border-color: {accent}66;
-        box-shadow: 0 0 0 3px {accent}11;
-    }}
-    .fw-card-title {{
-        font-size: 13px;
-        font-weight: 600;
-        color: {text2};
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        margin-bottom: 8px;
-    }}
-    .fw-card-value {{
-        font-size: 28px;
-        font-weight: 700;
-        color: {text};
-        line-height: 1;
-    }}
-    .fw-card-sub {{
-        font-size: 12px;
-        color: {text2};
-        margin-top: 6px;
-    }}
-
-    /* ── Metric badge ───────────────────────────────── */
-    .fw-badge {{
+    .product-mark {{
         display: inline-flex;
         align-items: center;
-        gap: 5px;
-        padding: 3px 10px;
-        border-radius: 20px;
-        font-size: 12px;
-        font-weight: 600;
-        border: 1px solid;
+        justify-content: center;
+        flex-shrink: 0;
+        background: #b9f6d4;
+        color: #171323;
+        border-radius: 10px;
+        width: 34px;
+        height: 34px;
+        font-size: 15px;
+        font-weight: 850;
+        line-height: 1;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
     }}
-    .fw-badge-allow  {{ color:{success};  background:{success}18;  border-color:{success}44; }}
-    .fw-badge-deny   {{ color:{danger};   background:{danger}18;   border-color:{danger}44;  }}
-    .fw-badge-info   {{ color:{accent2};  background:{accent}18;   border-color:{accent}44;  }}
-    .fw-badge-warn   {{ color:{warning};  background:{warning}18;  border-color:{warning}44; }}
+    .product-mark span {{
+        color: {accent};
+    }}
+    .fw-brand-title {{
+        font-size: 13px;
+        font-weight: 700;
+        color: {text};
+        letter-spacing: -0.25px;
+        line-height: 1.2;
+        white-space: nowrap;
+    }}
+    .fw-brand-sub {{
+        font-size: 10px;
+        color: {text_muted};
+        letter-spacing: 0.9px;
+        text-transform: uppercase;
+        margin-top: 1px;
+    }}
 
-    /* ── Section headers ────────────────────────────── */
+    .fw-sidebar-label {{
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: {text_muted};
+        margin: 8px 2px 4px;
+    }}
+
+    .fw-loaded-card {{
+        background: {surface_alt};
+        border: 1px solid {border};
+        border-left: 3px solid {accent};
+        border-radius: 8px;
+        padding: 7px 10px;
+        margin: 6px 0;
+    }}
+    .fw-loaded-vendor {{
+        font-size: 10.5px;
+        font-weight: 700;
+        color: {accent_soft};
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+        line-height: 1.2;
+        margin-bottom: 2px;
+    }}
+    .fw-loaded-file {{
+        font-size: 12.5px;
+        font-weight: 600;
+        color: {text};
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.3;
+    }}
+
+    /* ── Sidebar Vertical Navigation (st.radio) ──────── */
+    [data-testid="stSidebar"] [data-testid="stRadio"],
+    [data-testid="stSidebar"] [data-testid="stRadio"] > div {{
+        width: 100% !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] {{
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 2px !important;
+        width: 100% !important;
+        background: transparent !important;
+        border: none !important;
+        padding: 0 !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] > * {{
+        width: 100% !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label {{
+        width: 100% !important;
+        box-sizing: border-box !important;
+        display: flex !important;
+        align-items: center !important;
+        padding: 6px 10px !important;
+        border-radius: 8px !important;
+        border: 1px solid transparent !important;
+        border-left: 3px solid transparent !important;
+        background: transparent !important;
+        margin: 0 !important;
+        cursor: pointer !important;
+        transition: background 0.14s, border-color 0.14s, color 0.14s !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label > div:first-child {{
+        display: none !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label p,
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label span {{
+        color: {text_muted} !important;
+        font-size: 13px !important;
+        font-weight: 500 !important;
+        line-height: 1.3 !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label:hover {{
+        background: {hover} !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label:hover p,
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label:hover span {{
+        color: {text} !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) {{
+        background: {accent}1a !important;
+        border-color: {accent}33 !important;
+        border-left: 3px solid {accent} !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) p,
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) span {{
+        color: {text} !important;
+        font-weight: 600 !important;
+    }}
+
+    /* ── Main-pane lazy tab radio strip ──────────────── */
+    [data-testid="stMain"] [data-testid="stRadio"] > div {{
+        width: 100% !important;
+    }}
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] {{
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        overflow-y: visible !important;
+        gap: 4px !important;
+        background: transparent !important;
+        border: none !important;
+        border-bottom: 1px solid {border} !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        scrollbar-width: thin;
+        margin-bottom: 0.35rem !important;
+    }}
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"]::-webkit-scrollbar {{
+        height: 3px;
+    }}
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"]::-webkit-scrollbar-thumb {{
+        background: {border};
+        border-radius: 2px;
+    }}
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label {{
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+        padding: 6px 12px !important;
+        border: 1px solid transparent !important;
+        border-bottom: 2px solid transparent !important;
+        border-radius: 6px 6px 0 0 !important;
+        background: transparent !important;
+        cursor: pointer;
+        margin: 0 !important;
+        transition: color 0.14s, background 0.14s !important;
+    }}
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label > div:first-child {{
+        display: none !important;
+    }}
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label p,
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label span {{
+        color: {text_muted} !important;
+        font-size: 13px !important;
+        font-weight: 500 !important;
+    }}
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:hover {{
+        background: {hover} !important;
+    }}
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:hover p,
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:hover span {{
+        color: {text} !important;
+    }}
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) {{
+        background: {surface_alt} !important;
+        border-color: {border} {border} transparent !important;
+        border-bottom: 2px solid {accent} !important;
+    }}
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) p,
+    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) span {{
+        color: {text} !important;
+        font-weight: 600 !important;
+    }}
+
+    /* ── Shared theme-aware UI helpers ───────────────── */
+    .fw-kv-row {{
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 4px;
+        border-bottom: 1px solid {border};
+        font-size: 13px;
+    }}
+    .fw-kv-label {{
+        color: {text_muted};
+    }}
+    .fw-kv-val {{
+        color: {text};
+        font-weight: 600;
+        text-align: right;
+    }}
+    .fw-status-on {{
+        color: {success};
+        font-weight: 700;
+    }}
+    .fw-status-off {{
+        color: {danger};
+        font-weight: 700;
+    }}
+
+    .fw-sec-heading {{
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin: 14px 0 8px;
+        padding-left: 10px;
+        border-left: 3px solid {accent};
+    }}
+    .fw-sec-title {{
+        font-size: 15px;
+        font-weight: 700;
+        color: {text};
+        letter-spacing: -0.2px;
+    }}
+    .fw-sec-sub {{
+        font-size: 12px;
+        color: {text_muted};
+    }}
+
     .fw-section-header {{
         display: flex;
         align-items: center;
@@ -285,10 +483,9 @@ def inject_css():
         font-size: 15px;
         font-weight: 700;
         color: {text};
-        padding: 10px 0 10px;
+        padding: 8px 0;
         border-bottom: 1px solid {border};
-        margin-bottom: 16px;
-        letter-spacing: -0.2px;
+        margin-bottom: 12px;
     }}
     .fw-section-header .dot {{
         width: 8px;
@@ -297,32 +494,160 @@ def inject_css():
         background: {accent};
     }}
 
-    /* ── Upload area ────────────────────────────────── */
+    /* ── Cards & status banners ──────────────────────── */
+    .fw-card {{
+        background: {surface};
+        border: 1px solid {border};
+        border-radius: 10px;
+        padding: 16px 20px;
+        margin-bottom: 12px;
+        transition: border-color 0.2s, box-shadow 0.2s;
+    }}
+    .fw-card:hover {{
+        border-color: {accent}66;
+        box-shadow: 0 0 0 3px {accent}11;
+    }}
+    .fw-card-title {{
+        font-size: 12px;
+        font-weight: 600;
+        color: {text_muted};
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: 6px;
+    }}
+    .fw-card-value {{
+        font-size: 24px;
+        font-weight: 700;
+        color: {text};
+        line-height: 1.1;
+    }}
+    .fw-card-sub {{
+        font-size: 12px;
+        color: {text_muted};
+        margin-top: 6px;
+    }}
+
+    .fw-status-card {{
+        background: {surface};
+        border: 1px solid {border};
+        border-left-width: 4px;
+        border-radius: 10px;
+        padding: 12px 16px;
+        margin-bottom: 12px;
+    }}
+    .fw-status-card-allow {{
+        border-left-color: {success};
+        background: {success}12;
+    }}
+    .fw-status-card-deny {{
+        border-left-color: {danger};
+        background: {danger}12;
+    }}
+    .fw-status-card-warn {{
+        border-left-color: {warning};
+        background: {warning}12;
+    }}
+    .fw-status-card-info {{
+        border-left-color: {accent};
+        background: {accent}10;
+    }}
+    .fw-status-card-neutral {{
+        border-left-color: {border};
+        background: {surface_alt};
+    }}
+    .fw-status-card-title {{
+        font-size: 14px;
+        font-weight: 700;
+        color: {text};
+    }}
+    .fw-status-card-detail {{
+        font-size: 12.5px;
+        color: {text_muted};
+        margin-top: 3px;
+    }}
+
+    /* ── Metric badges ───────────────────────────────── */
+    .fw-badge {{
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 600;
+        border: 1px solid;
+        white-space: nowrap;
+    }}
+    .fw-badge-allow   {{ color: {success};     background: {success}18;    border-color: {success}44; }}
+    .fw-badge-deny    {{ color: {danger};      background: {danger}18;     border-color: {danger}44; }}
+    .fw-badge-warn    {{ color: {warning};     background: {warning}18;    border-color: {warning}44; }}
+    .fw-badge-info    {{ color: {accent_soft}; background: {accent}18;     border-color: {accent}44; }}
+    .fw-badge-neutral {{ color: {text_muted};  background: {surface_alt};  border-color: {border}; }}
+
+    /* ── Upload area ─────────────────────────────────── */
     [data-testid="stFileUploader"] {{
-        background: {bg2} !important;
-        border: 2px dashed {border} !important;
-        border-radius: 14px !important;
-        padding: 24px !important;
+        background: {surface} !important;
+        border: 1px solid {border} !important;
+        border-radius: 12px !important;
+        padding: 14px !important;
         transition: border-color 0.2s !important;
     }}
     [data-testid="stFileUploader"]:hover {{
         border-color: {accent} !important;
-        background: {accent}08 !important;
     }}
-    [data-testid="stFileUploader"] label {{
-        color: {text2} !important;
-        font-size: 14px !important;
+    [data-testid="stFileUploader"] > label,
+    [data-testid="stFileUploader"] label p {{
+        color: {text_muted} !important;
+        font-size: 13px !important;
+    }}
+    [data-testid="stFileUploaderDropzone"] {{
+        background: {surface_alt} !important;
+        border: 1.5px dashed {border} !important;
+        border-radius: 10px !important;
+        padding: 20px !important;
+        color: {text} !important;
+    }}
+    [data-testid="stFileUploaderDropzone"]:hover {{
+        border-color: {accent} !important;
+        background: {accent}0d !important;
+    }}
+    [data-testid="stFileUploaderDropzoneInstructions"],
+    [data-testid="stFileUploaderDropzoneInstructions"] div,
+    [data-testid="stFileUploaderDropzoneInstructions"] span {{
+        color: {text} !important;
+    }}
+    [data-testid="stFileUploaderDropzoneInstructions"] small {{
+        color: {text_muted} !important;
+    }}
+    [data-testid="stFileUploaderDropzone"] svg {{
+        color: {accent_soft} !important;
+        fill: {accent_soft} !important;
+    }}
+    [data-testid="stFileUploaderDropzone"] button,
+    [data-testid="stFileUploader"] [data-testid="stBaseButton-secondary"] {{
+        background: {accent} !important;
+        color: #ffffff !important;
+        border: 1px solid {accent} !important;
+        border-radius: 8px !important;
+        font-size: 13px !important;
+        font-weight: 600 !important;
+        padding: 7px 15px !important;
+    }}
+    [data-testid="stFileUploaderDropzone"] button:hover,
+    [data-testid="stFileUploader"] [data-testid="stBaseButton-secondary"]:hover {{
+        background: {accent_hover} !important;
+        border-color: {accent_hover} !important;
     }}
 
-    /* ── Tables ─────────────────────────────────────── */
+    /* ── Tables ──────────────────────────────────────── */
     [data-testid="stDataFrame"] {{
         border: 1px solid {border} !important;
         border-radius: 10px !important;
         overflow: hidden;
     }}
     .dataframe thead tr th {{
-        background: {bg3} !important;
-        color: {text2} !important;
+        background: {surface_alt} !important;
+        color: {text_muted} !important;
         font-size: 12px !important;
         font-weight: 600 !important;
         text-transform: uppercase !important;
@@ -333,7 +658,7 @@ def inject_css():
     .dataframe tbody tr td {{
         font-size: 13px !important;
         padding: 7px 12px !important;
-        border-bottom: 1px solid {border}66 !important;
+        border-bottom: 1px solid {border}88 !important;
         color: {text} !important;
     }}
     .dataframe tbody tr:hover td {{
@@ -343,7 +668,7 @@ def inject_css():
         border-bottom: none !important;
     }}
 
-    /* ── Tabs ───────────────────────────────────────── */
+    /* ── Tabs (compact single/secondary level) ───────── */
     [data-testid="stTabs"] [role="tablist"] {{
         gap: 4px;
         border-bottom: 1px solid {border};
@@ -352,7 +677,9 @@ def inject_css():
         flex-wrap: nowrap !important;
         -webkit-overflow-scrolling: touch;
         scrollbar-width: thin;
-        padding-bottom: 2px;
+        padding-bottom: 0;
+        padding-right: 1.75rem;
+        margin-bottom: 0.5rem;
     }}
     [data-testid="stTabs"] [role="tablist"]::-webkit-scrollbar {{
         height: 3px;
@@ -364,159 +691,132 @@ def inject_css():
     [data-testid="stTabs"] [role="tab"] {{
         background: transparent !important;
         border: 1px solid transparent !important;
-        border-radius: 8px 8px 0 0 !important;
-        color: {text2} !important;
+        border-bottom: 2px solid transparent !important;
+        border-radius: 6px 6px 0 0 !important;
+        color: {text_muted} !important;
         font-size: 13px !important;
-        padding: 7px 14px !important;
-        transition: all 0.15s !important;
+        padding: 6px 12px !important;
+        transition: color 0.15s, background 0.15s !important;
         white-space: nowrap !important;
         flex-shrink: 0 !important;
     }}
     [data-testid="stTabs"] [role="tab"][aria-selected="true"] {{
-        background: {bg3} !important;
-        border-color: {border} {border} {bg3} !important;
-        color: {accent2} !important;
+        background: {surface_alt} !important;
+        border-color: {border} {border} transparent !important;
+        border-bottom: 2px solid {accent} !important;
+        color: {text} !important;
         font-weight: 600 !important;
     }}
     [data-testid="stTabs"] [role="tab"]:hover {{
         color: {text} !important;
-        background: {bg3}88 !important;
+        background: {hover} !important;
     }}
 
-    /* ── Expanders ──────────────────────────────────── */
+    /* ── Expanders (consistent in Light & Dark) ──────── */
     [data-testid="stExpander"] {{
-        background: {bg2} !important;
+        background: {surface} !important;
         border: 1px solid {border} !important;
         border-radius: 10px !important;
-        margin-bottom: 8px !important;
+        margin-bottom: 10px !important;
+        overflow: hidden;
     }}
     [data-testid="stExpander"] summary {{
-        padding: 10px 16px !important;
+        background: {surface_alt} !important;
         color: {text} !important;
-        font-size: 14px !important;
-        font-weight: 500 !important;
+        padding: 9px 14px !important;
+        font-size: 13.5px !important;
+        font-weight: 600 !important;
+        border-bottom: 1px solid transparent;
+    }}
+    [data-testid="stExpander"][open] summary,
+    [data-testid="stExpander"] details[open] > summary {{
+        border-bottom-color: {border} !important;
     }}
     [data-testid="stExpander"] summary:hover {{
-        color: {accent2} !important;
+        color: {accent_soft} !important;
+        background: {hover} !important;
+    }}
+    [data-testid="stExpander"] summary svg {{
+        color: {text_muted} !important;
+        fill: currentColor !important;
     }}
 
-    /* ── Buttons ────────────────────────────────────── */
-    .stButton button {{
-        background: {accent} !important;
-        color: white !important;
-        border: none !important;
+    /* ── Buttons ─────────────────────────────────────── */
+    .stButton button, .stDownloadButton button {{
+        border: 1px solid {border} !important;
+        background: {surface} !important;
+        color: {text} !important;
         border-radius: 8px !important;
         font-size: 13px !important;
         font-weight: 600 !important;
-        padding: 8px 18px !important;
+        padding: 6px 14px !important;
+        min-height: 38px !important;
         transition: all 0.15s !important;
-        letter-spacing: 0.2px !important;
         white-space: nowrap !important;
-        min-width: fit-content !important;
-        width: auto !important;
-        overflow: visible !important;
     }}
-    .stButton button:hover {{
-        background: {accent2} !important;
-        transform: translateY(-1px);
-        box-shadow: 0 4px 12px {accent}44 !important;
+    .stButton button[kind="primary"] {{
+        background: {accent} !important;
+        border-color: {accent} !important;
+        color: #ffffff !important;
+    }}
+    .stButton button:hover, .stDownloadButton button:hover {{
+        border-color: {accent} !important;
+        background: {surface_alt} !important;
+    }}
+    .stButton button[kind="primary"]:hover {{
+        background: {accent_hover} !important;
+        border-color: {accent_hover} !important;
+        color: #ffffff !important;
     }}
 
-    /* ── Selectbox / Input ──────────────────────────── */
+    /* ── Selectbox / Input ───────────────────────────── */
     [data-testid="stSelectbox"], [data-testid="stTextInput"] {{
         border-radius: 8px !important;
     }}
     .stSelectbox > div > div,
     .stTextInput > div > div > input {{
-        background: {bg3} !important;
+        background: {surface} !important;
         border-color: {border} !important;
         color: {text} !important;
         border-radius: 8px !important;
         font-size: 13px !important;
     }}
+    [data-baseweb="popover"] [data-baseweb="menu"],
+    [data-baseweb="popover"] [role="listbox"] {{
+        background: {surface} !important;
+        border: 1px solid {border} !important;
+        color: {text} !important;
+    }}
+    [data-baseweb="popover"] [role="option"] {{
+        background: transparent !important;
+        color: {text} !important;
+    }}
+    [data-baseweb="popover"] [role="option"]:hover,
+    [data-baseweb="popover"] [aria-selected="true"] {{
+        background: {hover} !important;
+        color: {text} !important;
+    }}
 
-    /* ── Info / warning boxes ───────────────────────── */
+    /* ── Info / warning boxes ────────────────────────── */
     [data-testid="stAlert"] {{
         border-radius: 10px !important;
         border-left-width: 4px !important;
         font-size: 13px !important;
     }}
 
-    /* ── Caption / small text ───────────────────────── */
+    /* ── Caption / small text ────────────────────────── */
     [data-testid="stCaptionContainer"] {{
-        color: {text2} !important;
+        color: {text_muted} !important;
         font-size: 12px !important;
     }}
 
-    /* ── Progress bar ───────────────────────────────── */
+    /* ── Progress bar ────────────────────────────────── */
     [data-testid="stProgress"] > div > div {{
-        background: linear-gradient(90deg, {accent}, {accent2}) !important;
+        background: linear-gradient(90deg, {accent}, {accent_soft}) !important;
         border-radius: 4px !important;
     }}
 
-    /* ── Vendor card landing ─────────────────────────── */
-    .vendor-card {{
-        background: {bg2};
-        border: 1px solid {border};
-        border-radius: 16px;
-        padding: 32px 24px;
-        text-align: center;
-        cursor: pointer;
-        transition: all 0.2s;
-        min-height: 200px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 12px;
-    }}
-    .vendor-card:hover {{
-        border-color: {accent};
-        box-shadow: 0 0 0 3px {accent}22, 0 8px 24px rgba(0,0,0,0.3);
-        transform: translateY(-2px);
-    }}
-    .vendor-card h3 {{
-        font-size: 17px;
-        font-weight: 700;
-        color: {text};
-        margin: 0;
-    }}
-    .vendor-card p {{
-        font-size: 12px;
-        color: {text2};
-        margin: 0;
-    }}
-
-    /* ── Upload drop zone extra styling ─────────────── */
-    .upload-zone {{
-        background: {bg2};
-        border: 2px dashed {border};
-        border-radius: 16px;
-        padding: 40px 32px;
-        text-align: center;
-        transition: all 0.2s;
-        margin: 20px 0;
-    }}
-    .upload-zone:hover {{
-        border-color: {accent};
-        background: {accent}08;
-    }}
-    .upload-icon {{
-        font-size: 40px;
-        margin-bottom: 12px;
-    }}
-    .upload-title {{
-        font-size: 16px;
-        font-weight: 600;
-        color: {text};
-        margin-bottom: 6px;
-    }}
-    .upload-sub {{
-        font-size: 13px;
-        color: {text2};
-    }}
-
-    /* ── Status indicator dots ───────────────────────── */
+    /* ── Status indicator dot ────────────────────────── */
     @keyframes pulse {{
         0% {{ opacity: 1; }}
         50% {{ opacity: 0.4; }}
@@ -524,131 +824,305 @@ def inject_css():
     }}
     .status-dot-live {{
         display: inline-block;
-        width: 8px; height: 8px;
+        width: 7px;
+        height: 7px;
         border-radius: 50%;
         background: {success};
         animation: pulse 2s infinite;
-        margin-right: 6px;
+        margin-right: 4px;
     }}
 
-    /* ── Horizontal rule ────────────────────────────── */
+    /* ── Horizontal rule ─────────────────────────────── */
     hr {{ border-color: {border} !important; }}
 
-    /* ── Metric override ────────────────────────────── */
+    /* ── Metrics (single unified style) ──────────────── */
     [data-testid="stMetric"] {{
-        background: {bg2} !important;
+        background: {surface} !important;
         border: 1px solid {border} !important;
+        border-top: 2px solid {accent} !important;
         border-radius: 10px !important;
-        padding: 14px 18px !important;
+        padding: 12px 16px !important;
     }}
     [data-testid="stMetricLabel"] {{
-        color: {text2} !important;
-        font-size: 12px !important;
+        color: {text_muted} !important;
+        font-size: 11.5px !important;
         font-weight: 600 !important;
         text-transform: uppercase !important;
         letter-spacing: 0.4px !important;
     }}
     [data-testid="stMetricValue"] {{
         color: {text} !important;
-        font-size: 24px !important;
+        font-size: 22px !important;
         font-weight: 700 !important;
     }}
 
-    /* ── Scrollbar ──────────────────────────────────── */
+    /* ── Scrollbar ───────────────────────────────────── */
     ::-webkit-scrollbar {{ width: 6px; height: 6px; }}
     ::-webkit-scrollbar-track {{ background: {bg}; }}
     ::-webkit-scrollbar-thumb {{ background: {border}; border-radius: 3px; }}
-    ::-webkit-scrollbar-thumb:hover {{ background: {text2}; }}
+    ::-webkit-scrollbar-thumb:hover {{ background: {text_muted}; }}
 
-    /* Workbench design system */
-    .block-container {{ padding: 2rem clamp(1rem, 3vw, 3rem) 3rem !important; max-width: 1600px !important; }}
-    header {{ visibility: visible !important; background: transparent !important; }}
-    .product-header {{ display:flex; align-items:center; gap:12px; padding: 8px 0 20px; border-bottom:1px solid {border}; }}
-    .product-mark,.source-mark {{ display:grid; place-items:center; background:{accent}22; color:{accent2}; border:1px solid {accent}55; border-radius:12px; width:42px; height:42px; font-weight:750; }}
-    .product-header strong {{ font-size:19px; letter-spacing:-.5px; }}
-    .product-header small {{ display:block; color:{text2}; font-size:10px; letter-spacing:1.5px; margin-top:3px; }}
-    .workspace-hero {{ background:linear-gradient(115deg,{bg2},{accent}12); border:1px solid {border}; border-radius:18px; padding:clamp(22px,4vw,48px); margin:12px 0 22px; }}
-    .workspace-hero h1 {{ color:{text}; font-size:clamp(27px,4vw,44px); letter-spacing:-1.4px; line-height:1.15; margin:12px 0; }}
-    .workspace-hero p,.source-card p {{ color:{text2}; line-height:1.6; }}
-    .eyebrow {{ color:{accent2}; font-size:11px; font-weight:700; letter-spacing:1.5px; }}
-    .source-card {{ background:{bg2}; border:1px solid {border}; border-radius:14px; padding:20px; min-height:205px; }}
-    .source-card h3 {{ font-size:17px; color:{text}; margin:12px 0 4px; }}
-    .source-card p {{ font-size:13px; margin:0 0 12px; }}
-    .source-format {{ font-family:monospace; font-size:12px; color:{accent2}; overflow-wrap:anywhere; }}
-    .stButton button,.stDownloadButton button {{ border:1px solid {border} !important; background:{bg2} !important; color:{text} !important; min-height:40px; white-space:normal !important; }}
-    .stButton button[kind="primary"] {{ background:{accent} !important; color:white !important; }}
-    .stButton button:hover,.stDownloadButton button:hover {{ border-color:{accent} !important; transform:none; box-shadow:none !important; }}
-    button:focus-visible, input:focus-visible, [role="tab"]:focus-visible {{ outline:2px solid {accent2} !important; outline-offset:3px; }}
-    [data-testid="stRadio"] [role="radiogroup"] {{ gap:12px; flex-wrap:wrap; }}
-    [data-testid="stRadio"] [role="radiogroup"] label {{ padding:8px 12px; border:1px solid {border}; border-radius:9px; background:{bg2}; }}
-    [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) {{ border-color:{accent}; background:{accent}16; }}
-    [data-testid="stFileUploader"] {{ padding:16px !important; border:1px solid {border} !important; }}
-    [data-testid="stFileUploaderDropzone"] {{ background:{bg3} !important; border:1px dashed {border}; border-radius:10px; }}
-    [data-testid="stMetric"] {{ padding:18px !important; border-radius:14px !important; }}
+    /* ── Landing hero & source cards ─────────────────── */
+    .eyebrow {{
+        color: {accent_soft};
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1.4px;
+    }}
+    .workspace-hero {{
+        display: grid;
+        grid-template-columns: 1.6fr 1fr;
+        align-items: center;
+        gap: 20px;
+        position: relative;
+        overflow: hidden;
+        background: linear-gradient(125deg, #201833, #322354 65%, #433071);
+        border: 1px solid #7960a4;
+        padding: clamp(18px, 2.2vw, 28px);
+        border-radius: 16px;
+        margin: 4px 0 16px;
+    }}
+    .workspace-hero h1 {{
+        color: #fff;
+        font-size: clamp(24px, 3vw, 38px);
+        letter-spacing: -1.2px;
+        line-height: 1.08;
+        margin: 8px 0 10px;
+    }}
+    .workspace-hero h1 span {{ color: #b9f6d4; }}
+    .workspace-hero .eyebrow {{ color: #d6c8ff; }}
+    .workspace-hero p {{
+        color: #e0d9ee;
+        max-width: 540px;
+        font-size: 14px;
+        line-height: 1.5;
+        margin-bottom: 12px;
+    }}
+    .hero-tags {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }}
+    .hero-tags span {{
+        border: 1px solid #c4b5fd66;
+        border-radius: 6px;
+        padding: 4px 9px;
+        font-size: 11px;
+        color: #eee9ff;
+    }}
+    .hero-art svg {{ width: 100%; max-height: 175px; display: block; }}
+    .art-label {{ color: #d6c8ff; text-align: center; letter-spacing: 2px; font-size: 10px; }}
 
-    /* Contrast-led visual identity */
-    .stApp {{ background: radial-gradient(ellipse at 95% 0%, {accent}12, transparent 36%), {bg} !important; }}
-    .product-header {{ padding: 12px 0 22px; gap:14px; }}
-    .product-mark {{ background:#b9f6d4; color:#171323; border:0; width:48px; height:48px; font-size:24px; font-weight:850; box-shadow:0 4px 18px #0002; }}
-    .product-mark span,.brand-accent {{ color:#7551d6; }}
-    .edition-label {{ margin-left:auto; font-size:10px; font-weight:700; letter-spacing:1.8px; color:{text2}; }}
-    .workspace-hero {{ display:grid; grid-template-columns:1.55fr 1fr; align-items:center; gap:24px; position:relative; overflow:hidden; background:linear-gradient(125deg,#201833,#322354 65%,#433071); border:1px solid #7960a4; padding:clamp(24px,4vw,54px); border-radius:24px; }}
-    .workspace-hero h1 {{ color:#fff; font-size:clamp(32px,4.5vw,62px); letter-spacing:-2px; line-height:1.04; margin:18px 0; }}
-    .workspace-hero h1 span {{ color:#b9f6d4; }}
-    .workspace-hero .eyebrow {{ color:#d6c8ff; }}
-    .workspace-hero p {{ color:#e0d9ee; max-width:540px; font-size:15px; }}
-    .hero-tags {{ display:flex; flex-wrap:wrap; gap:8px; margin-top:24px; }}
-    .hero-tags span {{ border:1px solid #c4b5fd66; border-radius:6px; padding:6px 10px; font-size:11px; color:#eee9ff; }}
-    .hero-art svg {{ width:100%; max-height:260px; display:block; }}
-    .art-label {{ color:#d6c8ff; text-align:center; letter-spacing:2px; font-size:10px; }}
-    .source-card {{ border-top:3px solid {accent}; padding:22px; min-height:215px; box-shadow:0 8px 24px #0000000d; }}
-    .source-pa {{ border-top-color:#e99b69; }} .source-fg {{ border-top-color:#d98cb9; }} .source-ts {{ border-top-color:#75cba5; }}
-    .vendor-logo {{ display:flex; align-items:center; justify-content:center; width:100%; max-width:190px; height:56px; padding:8px 12px; background:#ffffff; border:1px solid #e4e1eb; border-radius:9px; box-sizing:border-box; }}
-    .vendor-logo img {{ display:block; max-width:100%; max-height:100%; object-fit:contain; }}
-    .source-pa .source-mark {{ color:#f6bd98; background:#a75c3222; border-color:#a75c3266; }}
-    .source-fg .source-mark {{ color:{accent2}; background:{accent}22; }}
-    .source-ts .source-mark {{ color:{success}; background:{success}15; border-color:{success}55; }}
-    [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) {{ background:{accent} !important; border-color:{accent} !important; }}
-    [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) p {{ color:white !important; }}
-    [data-testid="stMetric"] {{ border-top:2px solid {accent} !important; }}
-    [data-testid="stTabs"] [role="tab"][aria-selected="true"] {{ border-bottom:2px solid {accent2} !important; }}
-    [data-testid="stFileUploaderDropzone"] {{ padding:24px !important; }}
-    @media(max-width:720px) {{ .workspace-hero {{ grid-template-columns:1fr; }} .hero-art {{ display:none; }} .edition-label {{ display:none; }} }}
-    @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ animation:none !important; transition:none !important; }} }}
+    .source-card {{
+        background: {surface};
+        border: 1px solid {border};
+        border-top: 3px solid {accent};
+        border-radius: 12px;
+        padding: 16px 18px;
+        min-height: 155px;
+        margin-bottom: 10px;
+    }}
+    .vendor-logo {{
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        max-width: 190px;
+        height: 48px;
+        padding: 6px 10px;
+        background: #ffffff;
+        border: 1px solid #e4e1eb;
+        border-radius: 9px;
+        box-sizing: border-box;
+    }}
+    .vendor-logo img {{
+        display: block;
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+    }}
+    .source-mark {{
+        display: grid;
+        place-items: center;
+        background: {accent}22;
+        color: {accent_soft};
+        border: 1px solid {accent}55;
+        border-radius: 10px;
+        width: 36px;
+        height: 36px;
+        font-size: 13px;
+        font-weight: 750;
+    }}
+    .source-card h3 {{ font-size: 15.5px; color: {text}; margin: 10px 0 4px; }}
+    .source-card p {{ font-size: 12.5px; color: {text_muted}; line-height: 1.45; margin: 0 0 8px; }}
+    .source-format {{ font-family: monospace; font-size: 12px; color: {accent_soft}; overflow-wrap: anywhere; }}
+    .source-pa {{ border-top-color: #e99b69; }}
+    .source-fg {{ border-top-color: #d98cb9; }}
+    .source-ts {{ border-top-color: #75cba5; }}
+    .source-pa .source-mark {{ color: #e99b69; background: #a75c3222; border-color: #a75c3266; }}
+    .source-fg .source-mark {{ color: {accent_soft}; background: {accent}22; }}
+    .source-ts .source-mark {{ color: {success}; background: {success}15; border-color: {success}55; }}
+
+    button:focus-visible, input:focus-visible, [role="tab"]:focus-visible {{
+        outline: 2px solid {accent_soft} !important;
+        outline-offset: 2px;
+    }}
+    @media(max-width:720px) {{
+        .workspace-hero {{ grid-template-columns: 1fr; }}
+        .hero-art {{ display: none; }}
+    }}
+    @media (prefers-reduced-motion: reduce) {{
+        *, *::before, *::after {{ animation: none !important; transition: none !important; }}
+    }}
     </style>
     """,
         unsafe_allow_html=True,
     )
 
 
-# ── Topbar with theme toggle ──────────────────────────────────────────────────
-def render_topbar():
-    st.markdown("""
-    <div class="product-header"><div class="product-mark">F<span> / </span></div>
-    <div><strong>Firewall<span class="brand-accent"> / </span>Config Reader</strong><small>NETWORK INTELLIGENCE WORKBENCH</small></div><div class="edition-label">ANALYSIS SUITE</div></div>
-    """, unsafe_allow_html=True)
+def _unload_active_session():
+    """Clear active config or TSF session state cleanly."""
+    tsf_id = st.session_state.get("tsf_session_id")
+    if tsf_id:
+        from tsf.extractor import cleanup_session
+        from tsf.indexer import drop_index
+
+        cleanup_session(tsf_id)
+        drop_index(tsf_id)
+
+    for k in [
+        "parsed_data",
+        "raw_content",
+        "content_hash",
+        "filename",
+        "vendor",
+        "pa_section",
+        "fg_section",
+        "tsf_session_id",
+        "tsf_filename",
+        "tsf_open_dirs",
+        "tsf_open_file",
+        "tsf_preview",
+        "tsf_page",
+        "tsf_jump_line",
+        "tsf_search_q",
+        "tsf_search_mode",
+        "tsf_fn_results",
+        "tsf_ct_results",
+        "workspace_mode_select",
+        "workspace_mode_radio",
+    ]:
+        st.session_state.pop(k, None)
 
 
-def render_sidebar(vendor: str | None):
+WORKSPACE_MODES = [
+    "Configuration Reader / TSF",
+    "Configuration Comparison",
+    "Log Analyzer",
+]
+
+
+def render_sidebar(
+    vendor: str | None = None,
+    section_options: list[str] | None = None,
+    section_key: str = "section_nav",
+) -> tuple[str, str | None]:
+    """Render unified sidebar with sticky brand, adaptive workspace selector, compact file card, and section nav."""
+    selected_section: str | None = None
+    st.session_state.setdefault("workspace_mode", WORKSPACE_MODES[0])
+    if st.session_state["workspace_mode"] not in WORKSPACE_MODES:
+        st.session_state["workspace_mode"] = WORKSPACE_MODES[0]
+    mode_idx = WORKSPACE_MODES.index(st.session_state["workspace_mode"])
+
     with st.sidebar:
-        st.caption("WORKSPACE STATUS")
+        st.markdown(
+            """
+            <div class="fw-brand-sidebar">
+                <div class="product-mark">F<span>/</span></div>
+                <div>
+                    <div class="fw-brand-title">Firewall Config Reader</div>
+                    <div class="fw-brand-sub">Analysis Workbench</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.markdown('<div class="fw-sidebar-label">Workspace</div>', unsafe_allow_html=True)
         if vendor:
-            st.success("TSF archive loaded" if vendor == "TSF" else f"{vendor} configuration loaded")
+            mode = st.selectbox(
+                "Workspace",
+                WORKSPACE_MODES,
+                index=mode_idx,
+                key="workspace_mode_select",
+                label_visibility="collapsed",
+            )
         else:
-            st.caption("Choose a workspace above to begin.")
-        st.divider()
-        st.caption("DISPLAY")
-        theme = st.session_state.get("theme", "dark")
-        if st.button("Switch to light mode" if theme == "dark" else "Switch to dark mode", key="theme_toggle", use_container_width=True):
-            st.session_state.theme = "light" if theme == "dark" else "dark"
-            st.rerun()
-        st.divider()
-        st.caption("DATA HANDLING")
-        st.caption("Use authorized, sanitized files. TSF archives may be extracted to temporary storage.")
-        st.caption("Local edition processes files on your computer; hosted edition processes files on the server.")
+            mode = st.radio(
+                "Workspace",
+                WORKSPACE_MODES,
+                index=mode_idx,
+                key="workspace_mode_radio",
+                label_visibility="collapsed",
+            )
+        st.session_state["workspace_mode"] = mode
+
+        def _render_theme_toggle() -> None:
+            current_mode = get_theme_mode()
+            toggle_label = (
+                "Switch to dark mode"
+                if current_mode == "light"
+                else "Switch to light mode"
+            )
+            if st.button(
+                toggle_label,
+                key="sidebar_theme_toggle",
+                width="stretch",
+            ):
+                set_theme_mode("dark" if current_mode == "light" else "light")
+                st.rerun()
+
+        if vendor and mode == "Configuration Reader / TSF":
+            is_tsf = vendor == "TSF"
+            display_name = (
+                st.session_state.get("tsf_filename", "package.zip")
+                if is_tsf
+                else st.session_state.get("filename", "config")
+            )
+            btn_label = "New Upload" if is_tsf else "New Config"
+
+            st.markdown(
+                f"""
+                <div class="fw-loaded-card">
+                    <div class="fw-loaded-vendor">{escape(vendor)}</div>
+                    <div class="fw-loaded-file" title="{escape(str(display_name))}">{escape(str(display_name))}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            if section_options:
+                st.markdown('<div class="fw-sidebar-label">Sections</div>', unsafe_allow_html=True)
+                selected_section = st.radio(
+                    "Sections",
+                    section_options,
+                    key=section_key,
+                    label_visibility="collapsed",
+                )
+
+            st.divider()
+            if st.button(btn_label, key="sidebar_unload_btn", width="stretch"):
+                _unload_active_session()
+                st.rerun()
+            _render_theme_toggle()
+        else:
+            with st.container(key="sidebar_footer"):
+                if not vendor:
+                    st.caption("Use authorized, sanitized files only.")
+                _render_theme_toggle()
+
+    return mode, selected_section
 
 
 def vendor_card_mark(mark):
+    import base64
+
     filename = {"PA": "paloalto_logo.png", "FG": "fortigate_logo.png"}.get(mark)
     if filename:
         path = Path(__file__).resolve().parent / "assets" / filename
@@ -662,7 +1136,8 @@ def vendor_card_mark(mark):
 
 
 def render_landing():
-    st.markdown("""
+    st.markdown(
+        """
     <div class="workspace-hero">
       <div class="hero-copy"><div class="eyebrow">01 / CONFIGURATION INTELLIGENCE</div>
       <h1>See beyond<br><span>the configuration.</span></h1>
@@ -674,18 +1149,23 @@ def render_landing():
       <rect x="125" y="80" width="70" height="70" rx="18" fill="#29223e" stroke="#c4b5fd" stroke-width="2"/><path d="M160 94L178 101V115C178 127 168 134 160 138C152 134 142 127 142 115V101Z" fill="none" stroke="#a7f3d0" stroke-width="2.5"/><path d="M151 115L157 121L169 109" fill="none" stroke="#a7f3d0" stroke-width="2.5"/>
       </svg><div class="art-label">CONFIG / LOG / EVIDENCE</div></div>
     </div>
-    """, unsafe_allow_html=True)
-    st.subheader("Start an analysis")
-    st.caption("Choose a supported file below. The reader detects the format automatically.")
-    for col, (mark, name, description, formats) in zip(st.columns(3), [
-        ("PA", "Palo Alto Networks", "Policies, objects, network and device settings", ".xml"),
-        ("FG", "FortiGate", "Interfaces, policies, VPN and system settings", ".conf / .txt"),
-        ("TS", "Technical support file", "File explorer, health checks and diagnostic evidence", ".zip / .tar / .tgz / .tar.gz"),
-    ]):
+    """,
+        unsafe_allow_html=True,
+    )
+    for col, (mark, name, description, formats) in zip(
+        st.columns(3),
+        [
+            ("PA", "Palo Alto Networks", "Policies, objects, network and device settings", ".xml"),
+            ("FG", "FortiGate", "Interfaces, policies, VPN and system settings", ".conf / .txt"),
+            ("TS", "Technical support file", "File explorer, health checks and diagnostic evidence", ".zip / .tar / .tgz / .tar.gz"),
+        ],
+    ):
         with col:
-            st.markdown(f"""<div class="source-card source-{mark.lower()}">{vendor_card_mark(mark)}
-            <h3>{name}</h3><p>{description}</p><span class="source-format">{formats}</span></div>""", unsafe_allow_html=True)
-    st.subheader("Upload a file")
+            st.markdown(
+                f"""<div class="source-card source-{mark.lower()}">{vendor_card_mark(mark)}
+            <h3>{name}</h3><p>{description}</p><span class="source-format">{formats}</span></div>""",
+                unsafe_allow_html=True,
+            )
     # NOTE: type= is intentionally omitted. Streamlit's MIME whitelist
     # rejects legitimate ZIP variants (application/x-compressed,
     # application/x-zip-compressed, octet-stream, etc.) that browsers
@@ -731,9 +1211,7 @@ def sanitize_upload(uploaded_file) -> bytes | None:
     - Size limit (50 MB for config files, 500 MB for TSF ZIP archives)
     - Extension whitelist
     - No executable signatures (config files only — ZIP archives are binary
-      by nature and are instead validated by tsf/extractor.py, which does
-      real per-member security screening: path traversal, executable
-      signatures inside the archive, depth limits, size limits, etc.)
+      by nature and are instead validated by tsf/extractor.py)
     """
     MAX_CONFIG_MB = 50
     MAX_TSF_MB = 500
@@ -759,11 +1237,6 @@ def sanitize_upload(uploaded_file) -> bytes | None:
         st.error(f"❌ {kind} exceeds {size_limit_mb} MB limit.")
         return None
 
-    # Executable-signature scan only applies to text config files.
-    # ZIP files legitimately start with binary magic bytes (PK\x03\x04)
-    # that would otherwise look suspicious to a naive signature check —
-    # the real security screening for ZIP contents happens per-member
-    # inside tsf/extractor.py.validate_and_extract().
     if not is_tsf:
         FORBIDDEN_SIGS = [
             b"<script",  # XSS in XML
@@ -782,47 +1255,75 @@ def sanitize_upload(uploaded_file) -> bytes | None:
     return content
 
 
+@st.cache_resource(show_spinner=False, max_entries=8)
+def _get_pa_parsers(content_hash: str, _content: bytes) -> dict[str, CachedParser]:
+    """Parse Palo Alto XML once per file hash and wrap section parsers with memoization."""
+    import xml.etree.ElementTree as ET
+    from parsers.palo_dashboard import PaloDashboardParser
+    from parsers.palo_policies import PaloPoliciesParser
+    from parsers.palo_objects import PaloObjectsParser
+    from parsers.palo_network import PaloNetworkParser
+    from parsers.palo_device import PaloDeviceParser
+
+    root = ET.fromstring(_content.lstrip(b"\xef\xbb\xbf"))
+    return {
+        "Dashboard": CachedParser(PaloDashboardParser(root)),
+        "Policies": CachedParser(PaloPoliciesParser(root)),
+        "Objects": CachedParser(PaloObjectsParser(root)),
+        "Network": CachedParser(PaloNetworkParser(root)),
+        "Device": CachedParser(PaloDeviceParser(root)),
+    }
+
+
+@st.cache_resource(show_spinner=False, max_entries=8)
+def _get_fg_parser(content_hash: str, _content: bytes) -> CachedParser:
+    """Decode and wrap FortiGateParser once per file hash."""
+    from parsers.fortigate import FortiGateParser
+
+    text = _content.decode("utf-8", errors="replace")
+    return CachedParser(FortiGateParser(text))
+
+
 # ── Main app ──────────────────────────────────────────────────────────────────
 def main():
-    # Initialize theme
-    if "theme" not in st.session_state:
-        st.session_state.theme = "dark"
-
-    # Auth gate
     if not require_auth():
         return
 
-    # Inject CSS
     inject_css()
 
-    # Topbar
-    render_topbar()
+    has_config = "parsed_data" in st.session_state
+    has_tsf = "tsf_session_id" in st.session_state
+    vendor = st.session_state.get("vendor") if (has_config or has_tsf) else None
 
-    mode = st.radio("Workspace", ["Configuration Reader / TSF", "Configuration Comparison", "Log Analyzer"], horizontal=True, key="workspace_mode", label_visibility="collapsed")
-    st.caption({"Configuration Reader / TSF": "Inspect a configuration or technical support archive.", "Configuration Comparison": "Review differences between two configuration snapshots.", "Log Analyzer": "Explore diagnostic events, VPN sessions and connection evidence."}[mode])
+    section_options: list[str] | None = None
+    section_key = "section_nav"
+    if has_config and not has_tsf:
+        if vendor == "Palo Alto":
+            section_options = PA_SECTIONS
+            section_key = "pa_section"
+        else:
+            section_options = FG_SECTIONS
+            section_key = "fg_section"
+
+    mode, selected_section = render_sidebar(
+        vendor=vendor,
+        section_options=section_options,
+        section_key=section_key,
+    )
+
     if mode == "Log Analyzer":
-        render_sidebar(None)
         from views.readable_logs import render
+
         render()
         return
+
     if mode == "Configuration Comparison":
-        render_sidebar(None)
         from views.config_compare import render_comparison
+
         render_comparison(sanitize_upload)
         return
 
-    # ── Route based on loaded config / TSF session ────
-    # Two independent state flags drive routing:
-    #   "parsed_data"   → an .xml/.conf/.txt config is loaded (existing flow)
-    #   "tsf_session_id" → a TSF .zip has been extracted (new flow)
-    # They are mutually exclusive in practice since "New Config" clears both,
-    # and the upload handler below only ever sets one or the other.
-    has_config = "parsed_data" in st.session_state
-    has_tsf = "tsf_session_id" in st.session_state
-
     if not has_config and not has_tsf:
-        # ── Landing page ───────────────────────────────
-        render_sidebar(None)
         uploaded = render_landing()
 
         if uploaded:
@@ -831,18 +1332,15 @@ def main():
                 name_lower = uploaded.name.lower()
 
                 if name_lower.endswith((".zip", ".tar", ".tgz", ".tar.gz")):
-                    # ── TSF package: extract + index, don't touch the
-                    # existing config-parsing state at all ──────────────
                     _handle_tsf_upload(content, uploaded.name)
                 else:
-                    # ── Existing config flow, unchanged ──────────────────
                     show_parse_progress(uploaded.name)
                     st.session_state.raw_content = content
+                    st.session_state.content_hash = hashlib.sha256(content).hexdigest()
                     st.session_state.filename = uploaded.name
-                    if name_lower.endswith(".xml"):
-                        st.session_state.vendor = "Palo Alto"
-                    else:
-                        st.session_state.vendor = "FortiGate"
+                    st.session_state.vendor = (
+                        "Palo Alto" if name_lower.endswith(".xml") else "FortiGate"
+                    )
                     st.session_state.parsed_data = True
                     st.rerun()
         return
@@ -851,133 +1349,67 @@ def main():
         _render_tsf_session()
         return
 
-    # ── Existing config viewer flow (unchanged) ───────
-    vendor = st.session_state.get("vendor", "Unknown")
-    render_sidebar(vendor)
-
-    # ── Action bar ────────────────────────────────
-    col_title, col_badge, col_btn = st.columns([6, 2, 2])
-    with col_title:
-        st.markdown(
-            f"""
-        <div class="fw-section-header">
-            <div class="dot"></div>
-            {vendor} — {escape(str(st.session_state.get('filename','config')))}
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
-    with col_badge:
-        st.markdown(
-            f"""
-        <div style="padding-top:8px">
-            <span class="fw-badge fw-badge-allow">
-                <span class="status-dot-live"></span> Loaded
-            </span>
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
-    with col_btn:
-        st.markdown(
-            '<div style="display:flex;justify-content:flex-end;padding-top:4px">',
-            unsafe_allow_html=True,
-        )
-        if st.button("⬅ New Config", key="unload_btn"):
-            for k in ["parsed_data", "raw_content", "filename", "vendor"]:
-                st.session_state.pop(k, None)
-            st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
-
-    # ── Load actual parsers & render ──────────────
+    # ── Config viewer flow (sidebar-driven section routing) ─────────────────
     try:
         content = st.session_state.raw_content
+        content_hash = st.session_state.get("content_hash")
+        if not content_hash:
+            content_hash = hashlib.sha256(content).hexdigest()
+            st.session_state.content_hash = content_hash
 
         if vendor == "Palo Alto":
-            import xml.etree.ElementTree as ET
-            from parsers.palo_policies import PaloPoliciesParser
-            from parsers.palo_objects import PaloObjectsParser
-            from parsers.palo_network import PaloNetworkParser
-            from parsers.palo_device import PaloDeviceParser
-            from parsers.palo_dashboard import PaloDashboardParser
+            parsers = _get_pa_parsers(content_hash, content)
+            section = selected_section or PA_SECTIONS[0]
 
-            from views.palo_policies_views import render_pa_policies
-            from views.palo_objects_views import render_pa_objects
-            from views.palo_network_views import render_pa_network
-            from views.palo_device_views import render_pa_device
-            from views.palo_dashboard_views import render_pa_dashboard
-
-            root = ET.fromstring(content.lstrip(b"\xef\xbb\xbf"))
-
-            main_tabs = st.tabs(
-                [
-                    "🏠 Dashboard",
-                    "📋 Policies",
-                    "📦 Objects",
-                    "🌐 Network",
-                    "⚙️ Device",
-                ]
-            )
-            with main_tabs[0]:
-                render_pa_dashboard(PaloDashboardParser(root))
-            with main_tabs[1]:
-                render_pa_policies(PaloPoliciesParser(root))
-            with main_tabs[2]:
-                render_pa_objects(PaloObjectsParser(root))
-            with main_tabs[3]:
-                render_pa_network(PaloNetworkParser(root))
-            with main_tabs[4]:
-                render_pa_device(PaloDeviceParser(root))
+            if section == "Dashboard":
+                from views.palo_dashboard_views import render_pa_dashboard
+                render_pa_dashboard(parsers["Dashboard"])
+            elif section == "Policies":
+                from views.palo_policies_views import render_pa_policies
+                render_pa_policies(parsers["Policies"])
+            elif section == "Objects":
+                from views.palo_objects_views import render_pa_objects
+                render_pa_objects(parsers["Objects"])
+            elif section == "Network":
+                from views.palo_network_views import render_pa_network
+                render_pa_network(parsers["Network"])
+            elif section == "Device":
+                from views.palo_device_views import render_pa_device
+                render_pa_device(parsers["Device"])
 
         else:  # FortiGate
-            text = content.decode("utf-8", errors="replace")
-            from parsers.fortigate import FortiGateParser
-            from views.summary_view import render_summary
-            from views.interface_view import render_interfaces
-            from views.network_view import render_network
-            from views.policy_objects_view import render_policy_objects
-            from views.security_view import render_security
-            from views.vpn_view import render_vpn
-            from views.user_view import render_user_auth
-            from views.wifi_view import render_wifi
-            from views.system_view import render_system
-            from views.log_settings_view import render_log_settings
+            fg = _get_fg_parser(content_hash, content)
+            section = selected_section or FG_SECTIONS[0]
 
-            fg = FortiGateParser(text)
-
-            main_tabs = st.tabs(
-                [
-                    "🏠 Summary",
-                    "🔌 Interfaces",
-                    "🌐 Network",
-                    "📋 Policy & Objects",
-                    "🔒 Security",
-                    "🔑 VPN",
-                    "👤 User & Auth",
-                    "📡 WiFi & Switch",
-                    "💻 System",
-                    "📊 Log & Report",
-                ]
-            )
-            with main_tabs[0]:
+            if section == "Summary":
+                from views.summary_view import render_summary
                 render_summary(fg)
-            with main_tabs[1]:
+            elif section == "Interfaces":
+                from views.interface_view import render_interfaces
                 render_interfaces(fg.parse_interfaces(), "FortiGate")
-            with main_tabs[2]:
+            elif section == "Network":
+                from views.network_view import render_network
                 render_network(fg)
-            with main_tabs[3]:
+            elif section == "Policy & Objects":
+                from views.policy_objects_view import render_policy_objects
                 render_policy_objects(fg)
-            with main_tabs[4]:
+            elif section == "Security":
+                from views.security_view import render_security
                 render_security(fg)
-            with main_tabs[5]:
+            elif section == "VPN":
+                from views.vpn_view import render_vpn
                 render_vpn(fg)
-            with main_tabs[6]:
+            elif section == "User & Auth":
+                from views.user_view import render_user_auth
                 render_user_auth(fg)
-            with main_tabs[7]:
+            elif section == "WiFi & Switch":
+                from views.wifi_view import render_wifi
                 render_wifi(fg)
-            with main_tabs[8]:
+            elif section == "System":
+                from views.system_view import render_system
                 render_system(fg)
-            with main_tabs[9]:
+            elif section == "Log & Report":
+                from views.log_settings_view import render_log_settings
                 render_log_settings(fg)
 
     except Exception as e:
@@ -988,20 +1420,12 @@ def main():
             st.code(traceback.format_exc())
 
 
-
 # ── TSF upload / extraction / routing ─────────────────────────────────────────
-
-
 def _handle_tsf_upload(zip_bytes: bytes, filename: str):
-    """
-    Validate + extract a TSF ZIP, build the file index, kick off background
-    content-indexing, and switch session state into TSF Explorer mode.
+    """Validate + extract a TSF archive, build index, and open TSF Explorer."""
+    from tsf.extractor import cleanup_old_sessions, validate_and_extract
+    from tsf.indexer import build_file_index, start_content_indexing
 
-    Uses the real progress callback from tsf/extractor.py to drive a live
-    Streamlit progress bar rather than the simulated one used for config
-    files — TSF extraction can take tens of seconds on large archives, so a
-    fake progress bar would be actively misleading.
-    """
     st.info("📦 TSF package detected. Preparing analysis environment…")
 
     progress_bar = st.progress(0, text="Starting extraction…")
@@ -1009,8 +1433,6 @@ def _handle_tsf_upload(zip_bytes: bytes, filename: str):
     def _on_progress(frac: float, msg: str):
         progress_bar.progress(min(1.0, max(0.0, frac)), text=f"⚙️ {msg}")
 
-    # Opportunistic cleanup of old sessions before creating a new one,
-    # so long-running deployments don't accumulate unbounded temp data.
     cleanup_old_sessions(max_age_hours=6)
 
     result = validate_and_extract(zip_bytes, progress_cb=_on_progress, filename=filename)
@@ -1026,12 +1448,9 @@ def _handle_tsf_upload(zip_bytes: bytes, filename: str):
             if len(result.skipped) > 200:
                 st.caption(f"…and {len(result.skipped) - 200} more.")
 
-    # Build the filename/directory index synchronously (fast — metadata only)
     with st.spinner("Indexing directory structure…"):
         build_file_index(result.session_id, result.session_path)
 
-    # Kick off content indexing in a background thread — the Explorer page
-    # renders immediately and shows a progress banner while this runs.
     start_content_indexing(result.session_id)
 
     st.session_state.tsf_session_id = result.session_id
@@ -1046,64 +1465,10 @@ def _handle_tsf_upload(zip_bytes: bytes, filename: str):
 def _render_tsf_session():
     """Render the TSF Explorer page once a TSF session is active."""
     from tsf.extractor import get_session_path
+    from tsf.indexer import get_index
     from views.tsf_explorer import render_tsf_explorer
 
     session_id = st.session_state.tsf_session_id
-    render_sidebar("TSF")
-
-    # ── Action bar (mirrors the config-viewer action bar for consistency) ──
-    col_title, col_badge, col_btn = st.columns([6, 2, 2])
-    with col_title:
-        st.markdown(
-            f"""
-        <div class="fw-section-header">
-            <div class="dot"></div>
-            TSF Package — {escape(str(st.session_state.get('tsf_filename', 'package.zip')))}
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
-    with col_badge:
-        st.markdown(
-            """
-        <div style="padding-top:8px">
-            <span class="fw-badge fw-badge-allow">
-                <span class="status-dot-live"></span> Extracted
-            </span>
-        </div>
-        """,
-            unsafe_allow_html=True,
-        )
-    with col_btn:
-        st.markdown(
-            '<div style="display:flex;justify-content:flex-end;padding-top:4px">',
-            unsafe_allow_html=True,
-        )
-        if st.button("⬅ New Upload", key="tsf_unload_btn"):
-            from tsf.extractor import cleanup_session
-            from tsf.indexer import drop_index
-
-            cleanup_session(session_id)
-            drop_index(session_id)
-            for k in [
-                "tsf_session_id",
-                "tsf_filename",
-                "vendor",
-                "filename",
-                "tsf_open_dirs",
-                "tsf_open_file",
-                "tsf_preview",
-                "tsf_page",
-                "tsf_jump_line",
-                "tsf_search_q",
-                "tsf_search_mode",
-                "tsf_fn_results",
-                "tsf_ct_results",
-            ]:
-                st.session_state.pop(k, None)
-            st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
-
     session_path = get_session_path(session_id)
     if session_path is None:
         st.error(

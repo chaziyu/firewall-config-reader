@@ -21,9 +21,9 @@ Features
 """
 
 from __future__ import annotations
-import io
 import pandas as pd
 import streamlit as st
+from views.ui_theme import get_native_theme_mode, get_palette, get_theme_mode
 
 
 def st_table(
@@ -55,8 +55,8 @@ def st_table(
 
     if title:
         st.markdown(
-            f'<div style="font-size:14px;font-weight:700;color:#e6edf3;'
-            f'margin:10px 0 4px">{title}</div>',
+            f'<div style="font-size:14px;font-weight:700;color:var(--fw-text);'
+            f'margin:8px 0 4px">{title}</div>',
             unsafe_allow_html=True,
         )
 
@@ -64,7 +64,7 @@ def st_table(
     fname = export_filename or f"{key}.csv"
 
     # ── toolbar ────────────────────────────────────────────────
-    tc1, tc2, tc3 = st.columns([4, 2, 1])
+    tc1, tc2, tc3 = st.columns([5, 2.2, 1.3])
     with tc1:
         q = st.text_input(
             "🔎",
@@ -97,23 +97,34 @@ def st_table(
 
     # ── export ─────────────────────────────────────────────────
     with tc3:
-        buf = io.StringIO()
-        filtered.to_csv(buf, index=False)
+        def _csv_bytes(_df=filtered):
+            return _df.to_csv(index=False).encode("utf-8")
+
         st.download_button(
-            "⬇️",
-            buf.getvalue(),
+            "Export CSV",
+            data=_csv_bytes,
             file_name=fname,
             mime="text/csv",
             key=f"{key}__csv",
             help=f"Export {n} row(s) → {fname}",
+            on_click="ignore",
+            width="stretch",
         )
 
     # ── render ─────────────────────────────────────────────────
-    kw: dict = {"use_container_width": True, "hide_index": True}
+    kw: dict = {"width": "stretch", "hide_index": True}
     if height:
         kw["height"] = height
 
-    if style_fn is not None and not filtered.empty:
+    if not filtered.empty and get_theme_mode() != get_native_theme_mode():
+        pal = get_palette()
+        styler = filtered.style.set_properties(
+            **{"background-color": pal["surface"], "color": pal["text"]}
+        )
+        if style_fn is not None:
+            styler = styler.apply(style_fn, axis=1)
+        st.dataframe(styler, **kw)
+    elif style_fn is not None and not filtered.empty:
         st.dataframe(filtered.style.apply(style_fn, axis=1), **kw)
     else:
         st.dataframe(filtered, **kw)

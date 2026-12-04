@@ -1,11 +1,11 @@
 """Generate offline health reports; all evidence requires review."""
 import io
 from collections import Counter
-from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Alignment
-from openpyxl.utils import get_column_letter
 
 def excel_report(rows, scanned, skipped, customer, title="Firewall Health Check"):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
     wb = Workbook()
     ws = wb.active
     ws.title = "Summary"

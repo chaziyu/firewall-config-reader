@@ -3,27 +3,15 @@
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
+from views.ui_theme import get_palette, get_theme_mode, lazy_tabs, render_toggle
 
 
 def _toggle(label, value):
-    on = str(value).lower() in ["enable", "on", "1", "true"]
-    col = "#2ecc71" if on else "#ccc"
-    bg = "#e8f8f0" if on else "#f5f5f5"
-    text = "ON" if on else "OFF"
-    st.markdown(
-        f'<div style="display:flex;align-items:center;justify-content:space-between;'
-        f'background:{bg};border-radius:8px;padding:8px 14px;margin:4px 0">'
-        f'<span style="font-size:13px">{label}</span>'
-        f'<span style="background:{col};color:white;padding:2px 12px;'
-        f'border-radius:12px;font-size:12px;font-weight:bold">{text}</span></div>',
-        unsafe_allow_html=True,
-    )
+    render_toggle(label, value)
 
 
 def render_user_auth(parser):
-    st.subheader("User & Authentication")
-
-    tabs = st.tabs(
+    tab = lazy_tabs(
         [
             "User Definition",
             "User Groups",
@@ -33,24 +21,31 @@ def render_user_auth(parser):
             "Single Sign-On",
             "FortiToken",
             "Auth Settings",
-        ]
+        ],
+        key="fg_user_tab",
     )
 
-    with tabs[0]:
-        st.markdown("#### User Definitions")
+    if tab == "User Definition":
         rows = parser.parse_user_local()
         if rows:
+            pal = get_palette()
+            is_dark = get_theme_mode() == "dark"
+            dis_style = (
+                f"background-color:#3d2f18;color:{pal['text']}"
+                if is_dark
+                else "background-color:#fff3cd;color:#1c1829"
+            )
 
             def _hl(row):
                 if str(row.get("Status", "")).lower() == "disable":
-                    return ["background-color:#fff3cd"] * len(row)
+                    return [dis_style] * len(row)
                 return [""] * len(row)
 
             st_table(rows, key="fg_users", style_fn=_hl, export_filename="fg_users.csv")
         else:
             st.info("No local users configured.")
 
-    with tabs[1]:
+    elif tab == "User Groups":
         st.markdown("#### User Groups")
         rows = parser.parse_user_groups()
         if rows:
@@ -58,7 +53,7 @@ def render_user_auth(parser):
         else:
             st.info("No user groups configured.")
 
-    with tabs[2]:
+    elif tab == "Guest Management":
         st.markdown("#### Guest Management")
         rows = parser.parse_guest_users()
         if rows:
@@ -66,7 +61,7 @@ def render_user_auth(parser):
         else:
             st.info("No guest users configured.")
 
-    with tabs[3]:
+    elif tab == "LDAP Servers":
         st.markdown("#### LDAP Servers")
         rows = parser.parse_ldap()
         if rows:
@@ -74,7 +69,7 @@ def render_user_auth(parser):
         else:
             st.info("No LDAP servers configured.")
 
-    with tabs[4]:
+    elif tab == "RADIUS Servers":
         st.markdown("#### RADIUS Servers")
         rows = parser.parse_radius()
         if rows:
@@ -82,7 +77,7 @@ def render_user_auth(parser):
         else:
             st.info("No RADIUS servers configured.")
 
-    with tabs[5]:
+    elif tab == "Single Sign-On":
         st.markdown("#### Single Sign-On (FSSO)")
         rows = parser.parse_fsso()
         if rows:
@@ -90,7 +85,7 @@ def render_user_auth(parser):
         else:
             st.info("No FSSO agents configured.")
 
-    with tabs[6]:
+    elif tab == "FortiToken":
         st.markdown("#### FortiToken")
         rows = parser.parse_fortitoken()
         if rows:
@@ -103,7 +98,7 @@ def render_user_auth(parser):
         else:
             st.info("No FortiTokens configured.")
 
-    with tabs[7]:
+    elif tab == "Auth Settings":
         st.markdown("#### Authentication Settings")
         auth = parser.parse_auth_settings()
         if auth:

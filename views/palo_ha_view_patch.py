@@ -7,21 +7,18 @@ Usage in palo_device_views.py (or wherever HA is rendered):
     render_ha_patched(ha_data)
 """
 import streamlit as st
+from views.ui_theme import render_kv, render_status_card
 
 
 def _toggle(val: str) -> str:
     on = str(val).lower() in ("yes", "enable", "true", "1", "enabled")
-    c, label = ("#3fb950", "✅ Enabled") if on else ("#f85149", "❌ Disabled")
-    return f'<span style="color:{c};font-weight:600">{label}</span>'
+    cls = "fw-status-on" if on else "fw-status-off"
+    label = "Enabled" if on else "Disabled"
+    return f'<span class="{cls}">{label}</span>'
 
 
 def _kv(label: str, value: str):
-    st.markdown(
-        f'<div style="display:flex;justify-content:space-between;padding:5px 0;'
-        f'border-bottom:1px solid #30363d22;font-size:13px">'
-        f'<span>{label}</span><b>{value}</b></div>',
-        unsafe_allow_html=True,
-    )
+    render_kv(label, value)
 
 
 def render_ha_patched(ha: dict):
@@ -30,7 +27,11 @@ def render_ha_patched(ha: dict):
         st.info("ℹ️ High Availability is **disabled** on this device.")
         return
 
-    st.success(f"✅ HA Mode: **{ha.get('mode','active-passive').upper()}**  |  Group ID: **{ha.get('group_id','1')}**")
+    render_status_card(
+        f"HA Mode: {ha.get('mode','active-passive').upper()}",
+        f"Group ID: {ha.get('group_id','1')}",
+        tone="allow",
+    )
 
     # ── General / Election ─────────────────────────────────────────────────
     with st.expander("⚙️ General / Election Settings", expanded=True):
@@ -50,9 +51,9 @@ def render_ha_patched(ha: dict):
             c1, c2 = st.columns(2)
             with c1:
                 pls = ap.get("passive_link_state", "shutdown")
-                pls_color = "#d29922" if pls.lower() == "auto" else "#3fb950"
+                pls_color = "var(--fw-warning)" if pls.lower() == "auto" else "var(--fw-success)"
                 st.markdown(
-                    f'<div style="padding:5px 0;font-size:13px">Passive Link State: '
+                    f'<div class="fw-kv-row"><span class="fw-kv-label">Passive Link State</span>'
                     f'<span style="color:{pls_color};font-weight:600">{pls.upper()}</span></div>',
                     unsafe_allow_html=True,
                 )
@@ -78,7 +79,7 @@ def render_ha_patched(ha: dict):
         enabled = lmon.get("enabled", "yes")
         st.markdown(
             f'Link Monitoring: {_toggle(enabled)} '
-            f'<span style="font-size:12px;color:#8b949e">(PAN-OS default: Enabled)</span>',
+            f'<span style="font-size:12px;color:var(--fw-text-muted)">(PAN-OS default: Enabled)</span>',
             unsafe_allow_html=True,
         )
         _kv("Failure Condition", lmon.get("failure_condition","any").upper())
@@ -99,7 +100,7 @@ def render_ha_patched(ha: dict):
         enabled = pmon.get("enabled", "yes")
         st.markdown(
             f'Path Monitoring: {_toggle(enabled)} '
-            f'<span style="font-size:12px;color:#8b949e">(PAN-OS default: Enabled)</span>',
+            f'<span style="font-size:12px;color:var(--fw-text-muted)">(PAN-OS default: Enabled)</span>',
             unsafe_allow_html=True,
         )
         _kv("Failure Condition", pmon.get("failure_condition","any").upper())

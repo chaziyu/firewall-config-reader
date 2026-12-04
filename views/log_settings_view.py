@@ -18,33 +18,21 @@ import io
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
+from views.ui_theme import get_palette, lazy_tabs, render_section_heading
 
 # ── theme-aware palette ──────────────────────────────────────────────────────
 
 
 def _palette():
-    """Return a dict of colors with sufficient contrast for the active theme.
-
-    Called fresh each render (not cached) since the user can flip the
-    theme toggle at any time via st.session_state.theme.
-    """
-    theme = st.session_state.get("theme", "dark")
-    if theme == "dark":
-        return {
-            "text": "#e6edf3",
-            "text_dim": "#8b949e",
-            "card_bg": "#161b22",
-            "card_border": "#30363d",
-            "accent": "#3a7bd5",
-        }
-    else:
-        return {
-            "text": "#1f2328",
-            "text_dim": "#57606a",
-            "card_bg": "#f6f8fa",
-            "card_border": "#d0d7de",
-            "accent": "#0969da",
-        }
+    """Return a dict of colors with sufficient contrast for the active theme."""
+    p = get_palette()
+    return {
+        "text": p["text"],
+        "text_dim": p["text_muted"],
+        "card_bg": p["surface"],
+        "card_border": p["border"],
+        "accent": p["accent"],
+    }
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -80,15 +68,7 @@ def _toggle_row(label: str, value: str, hint: str = ""):
 
 
 def _section(icon: str, title: str):
-    pal = _palette()
-    st.markdown(
-        f'<div style="display:flex;align-items:center;gap:8px;'
-        f'margin:20px 0 8px;border-left:3px solid {pal["accent"]};padding-left:10px">'
-        f'<span style="font-size:15px">{icon}</span>'
-        f'<span style="font-size:15px;font-weight:700;color:{pal["text"]}">{title}</span>'
-        f"</div>",
-        unsafe_allow_html=True,
-    )
+    render_section_heading(title)
 
 
 def _card(title: str):
@@ -364,19 +344,9 @@ def _threat_weight_tab(fg):
 
 
 def render_log_settings(fg):
-    """Called from app.py as the 'Log & Report' tab."""
-    pal = _palette()
-    st.markdown(
-        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">'
-        '<span style="font-size:22px">📊</span>'
-        f'<span style="font-size:20px;font-weight:800;color:{pal["text"]}">Log & Report</span>'
-        "</div>"
-        f'<div style="font-size:13px;color:{pal["text_dim"]};margin-bottom:16px">'
-        "Logging and threat weight configuration — parsed from the FortiGate config file.</div>",
-        unsafe_allow_html=True,
-    )
-    t1, t2 = st.tabs(["📋 Log Settings", "⚖️ Threat Weight"])
-    with t1:
+    """Called from app.py as the 'Log & Report' section."""
+    tab = lazy_tabs(["Log Settings", "Threat Weight"], key="fg_log_tab")
+    if tab == "Log Settings":
         _log_settings_tab(fg)
-    with t2:
+    elif tab == "Threat Weight":
         _threat_weight_tab(fg)

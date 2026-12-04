@@ -1,12 +1,13 @@
 import streamlit as st
 import pandas as pd
+from views.ui_theme import get_palette, get_theme_mode, lazy_tabs, render_toggle
 
 
 def _show_table(rows, empty_msg="Not configured"):
     if not rows:
         st.info(empty_msg)
         return
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 
 def _feature_set_badge(feature_set):
@@ -24,18 +25,7 @@ def _feature_set_badge(feature_set):
 
 
 def _toggle(label, value):
-    on = str(value).lower() in ["enable", "on", "1", "true"]
-    color = "#2ecc71" if on else "#ccc"
-    bg    = "#e8f8f0" if on else "#f5f5f5"
-    text  = "ON" if on else "OFF"
-    st.markdown(
-        f'<div style="display:flex;align-items:center;justify-content:space-between;'
-        f'background:{bg};border-radius:8px;padding:8px 14px;margin:4px 0;">'
-        f'<span style="font-size:13px">{label}</span>'
-        f'<span style="background:{color};color:white;padding:2px 12px;'
-        f'border-radius:12px;font-size:12px;font-weight:bold">{text}</span></div>',
-        unsafe_allow_html=True
-    )
+    render_toggle(label, value)
 
 
 def _profile_cards(profiles: list, detail_fn, key_prefix: str):
@@ -57,7 +47,7 @@ def _profile_cards(profiles: list, detail_fn, key_prefix: str):
             label   = f"{name}  {fs_icon} {fs_text}"
             if comment != "-":
                 label += f"\n_{comment}_"
-            if st.button(name, key=f"{key_prefix}_btn_{i}", use_container_width=True, help=comment):
+            if st.button(name, key=f"{key_prefix}_btn_{i}", width="stretch", help=comment):
                 st.session_state[selected_key] = None if st.session_state[selected_key] == name else name
     selected = st.session_state.get(selected_key)
     if selected:
@@ -102,12 +92,13 @@ def _webfilter_detail(p):
         if blocked:
             st.markdown(f"**Blocked URLs ({len(blocked)})**")
             df_block = pd.DataFrame(blocked)
+            pal = get_palette()
             def hl_block(row):
-                return ["background-color:#fdecea"] * len(row)
-            st.dataframe(df_block.style.apply(hl_block, axis=1), use_container_width=True, hide_index=True)
+                return [f"background-color:{pal['row_disabled_bg']};color:{pal['text']}"] * len(row)
+            st.dataframe(df_block.style.apply(hl_block, axis=1), width="stretch", hide_index=True)
         if allowed:
             st.markdown(f"**Allowed / Exempt URLs ({len(allowed)})**")
-            st.dataframe(pd.DataFrame(allowed), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(allowed), width="stretch", hide_index=True)
 
     # FTGD categories
     cats = p.get("categories", [])
@@ -117,10 +108,10 @@ def _webfilter_detail(p):
         monitor_cats = [c for c in cats if c["Action"].lower() != "block"]
         if blocked_cats:
             st.markdown(f"**Blocked Categories ({len(blocked_cats)})**")
-            st.dataframe(pd.DataFrame(blocked_cats), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(blocked_cats), width="stretch", hide_index=True)
         if monitor_cats:
             st.markdown(f"**Monitored Categories ({len(monitor_cats)})**")
-            st.dataframe(pd.DataFrame(monitor_cats), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(monitor_cats), width="stretch", hide_index=True)
     else:
         st.info("No category filters configured.")
 
@@ -137,10 +128,10 @@ def _dnsfilter_detail(p):
         monitor = [c for c in cats if c["Action"].lower() != "block"]
         if blocked:
             st.markdown(f"**Blocked ({len(blocked)})**")
-            st.dataframe(pd.DataFrame(blocked), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(blocked), width="stretch", hide_index=True)
         if monitor:
             st.markdown(f"**Monitored ({len(monitor)})**")
-            st.dataframe(pd.DataFrame(monitor), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(monitor), width="stretch", hide_index=True)
     else:
         st.info("No DNS category filters configured.")
 
@@ -155,14 +146,17 @@ def _appcontrol_detail(p):
     if entries:
         st.markdown("##### Application & Filter Overrides")
         df = pd.DataFrame(entries)
+        pal = get_palette()
+        is_dark = get_theme_mode() == "dark"
         def hl_action(row):
             action = str(row.get("Action","")).lower()
             if action == "block":
-                return ["background-color:#fdecea"] * len(row)
+                return [f"background-color:{pal['row_disabled_bg']};color:{pal['text']}"] * len(row)
             if action == "pass":
-                return ["background-color:#e8f8f0"] * len(row)
+                style = f"background-color:#193524;color:{pal['text']}" if is_dark else "background-color:#e8f8f0;color:#1c1829"
+                return [style] * len(row)
             return [""] * len(row)
-        st.dataframe(df.style.apply(hl_action, axis=1), use_container_width=True, hide_index=True)
+        st.dataframe(df.style.apply(hl_action, axis=1), width="stretch", hide_index=True)
     else:
         st.info("No entries configured.")
 
@@ -223,13 +217,16 @@ def _waf_detail(p):
     if sigs:
         st.markdown("**Signature Classes**")
         df_sigs = pd.DataFrame(sigs)
+        pal = get_palette()
+        is_dark = get_theme_mode() == "dark"
         def colour_sig(row):
             if str(row.get("Status","")).lower() == "enable" and str(row.get("Action","")).lower() == "block":
-                return ["background-color:#fde8e8"] * len(row)
+                return [f"background-color:{pal['row_disabled_bg']};color:{pal['text']}"] * len(row)
             elif str(row.get("Status","")).lower() == "enable":
-                return ["background-color:#fff3cd"] * len(row)
-            return ["color:#aaa"] * len(row)
-        st.dataframe(df_sigs.style.apply(colour_sig, axis=1), use_container_width=True, hide_index=True)
+                style = f"background-color:#3d2f18;color:{pal['text']}" if is_dark else "background-color:#fff3cd;color:#1c1829"
+                return [style] * len(row)
+            return [f"color:{pal['text_muted']}"] * len(row)
+        st.dataframe(df_sigs.style.apply(colour_sig, axis=1), width="stretch", hide_index=True)
     disabled = p.get("disabled_sigs", "-")
     if disabled and disabled != "-":
         st.markdown(f"**Disabled Signatures:** `{disabled}`")
@@ -248,59 +245,65 @@ def _ssl_detail(p):
 
 
 def render_security(parser):
-    st.subheader("Security Profiles")
+    tab = lazy_tabs(
+        [
+            "Antivirus",
+            "Web Filter",
+            "DNS Filter",
+            "App Control",
+            "IPS",
+            "File Filter",
+            "Email Filter",
+            "VoIP",
+            "WAF",
+            "SSL Inspection",
+            "Web Rating Overrides",
+            "Web Profile Overrides",
+        ],
+        key="fg_sec_tab",
+    )
 
-    (
-        tab_av, tab_wf, tab_dns, tab_app,
-        tab_ips, tab_ff, tab_ef, tab_voip,
-        tab_waf, tab_ssl, tab_wro, tab_wpo
-    ) = st.tabs([
-        "Antivirus", "Web Filter", "DNS Filter", "App Control",
-        "IPS", "File Filter", "Email Filter", "VoIP",
-        "WAF", "SSL Inspection", "Web Rating Overrides", "Web Profile Overrides"
-    ])
-
-    with tab_av:
+    if tab == "Antivirus":
         st.markdown("#### Antivirus Profiles")
         _profile_cards(parser.parse_antivirus(), _av_detail, "av")
 
-    with tab_wf:
+    elif tab == "Web Filter":
         st.markdown("#### Web Filter Profiles")
         _profile_cards(parser.parse_webfilter(), _webfilter_detail, "wf")
 
-    with tab_dns:
+    elif tab == "DNS Filter":
         st.markdown("#### DNS Filter Profiles")
         _profile_cards(parser.parse_dnsfilter(), _dnsfilter_detail, "dns")
 
-    with tab_app:
+    elif tab == "App Control":
         st.markdown("#### Application Control Profiles")
         _profile_cards(parser.parse_appcontrol(), _appcontrol_detail, "app")
 
-    with tab_ips:
+    elif tab == "IPS":
         st.markdown("#### IPS Sensor Profiles")
         _profile_cards(parser.parse_ips(), _ips_detail, "ips")
 
-    with tab_ff:
+    elif tab == "File Filter":
         st.markdown("#### File Filter Profiles")
         _profile_cards(parser.parse_filefilter(), _filefilter_detail, "ff")
 
-    with tab_ef:
+    elif tab == "Email Filter":
         st.markdown("#### Email Filter Profiles")
         _profile_cards(parser.parse_emailfilter(), _emailfilter_detail, "ef")
 
-    with tab_voip:
+    elif tab == "VoIP":
         st.markdown("#### VoIP Profiles")
         _profile_cards(parser.parse_voip(), _voip_detail, "voip")
 
-    with tab_waf:
+    elif tab == "WAF":
         st.markdown("#### Web Application Firewall Profiles")
         _profile_cards(parser.parse_waf(), _waf_detail, "waf")
 
-    with tab_ssl:
+    elif tab == "SSL Inspection":
         st.markdown("#### SSL Inspection Profiles")
         _profile_cards(parser.parse_ssl_inspection(), _ssl_detail, "ssl")
 
-    with tab_wro:
+    elif tab == "Web Rating Overrides":
         st.markdown("#### Web Rating Overrides")
         rows = parser.parse_web_rating_override()
         if not rows:
@@ -311,6 +314,6 @@ def render_security(parser):
             filtered = [r for r in rows if r["Category Name"] in selected]
             _show_table(filtered, "No entries match filter.")
 
-    with tab_wpo:
+    elif tab == "Web Profile Overrides":
         st.markdown("#### Web Profile Overrides")
         _show_table(parser.parse_web_profile_override(), "No web profile overrides configured.")

@@ -8,30 +8,17 @@ Every table uses st_table() → free-text search + column filter + CSV export.
 from __future__ import annotations
 import streamlit as st
 from views.table_utils import st_table
+from views.ui_theme import lazy_tabs, render_kv, render_section_heading, render_toggle
 
 # ── small helpers ──────────────────────────────────────────────────────────────
 
 
 def _kv(label: str, value: str):
-    st.markdown(
-        f'<div style="display:flex;justify-content:space-between;align-items:center;'
-        f'padding:6px 4px;border-bottom:1px solid #30363d22;font-size:13px">'
-        f'<span style="color:#8b949e">{label}</span>'
-        f'<b style="color:#e6edf3">{value}</b></div>',
-        unsafe_allow_html=True,
-    )
+    render_kv(label, value)
 
 
 def _toggle(label: str, val: str):
-    on = str(val).lower() in ("yes", "enable", "true", "1")
-    c, t = ("#3fb950", "✅ Enabled") if on else ("#f85149", "❌ Disabled")
-    st.markdown(
-        f'<div style="display:flex;justify-content:space-between;padding:6px 4px;'
-        f'border-bottom:1px solid #30363d22;font-size:13px">'
-        f'<span style="color:#8b949e">{label}</span>'
-        f'<span style="color:{c};font-weight:700">{t}</span></div>',
-        unsafe_allow_html=True,
-    )
+    render_toggle(label, val)
 
 
 def _dict_table(d: dict, key: str, fname: str):
@@ -44,14 +31,7 @@ def _dict_table(d: dict, key: str, fname: str):
 
 
 def _section(icon: str, title: str):
-    st.markdown(
-        f'<div style="display:flex;align-items:center;gap:8px;margin:18px 0 8px;'
-        f'border-left:3px solid #3a7bd5;padding-left:10px">'
-        f'<span style="font-size:15px">{icon}</span>'
-        f'<span style="font-size:15px;font-weight:700;color:#e6edf3">{title}</span>'
-        f"</div>",
-        unsafe_allow_html=True,
-    )
+    render_section_heading(title)
 
 
 # ── HA rendering ───────────────────────────────────────────────────────────────
@@ -101,14 +81,13 @@ def _render_ha(parser):
             pls = "shutdown"
             mfhd = "1"
 
-        pls_color = "#d29922" if pls.lower() == "auto" else "#3fb950"
+        pls_color = "var(--fw-warning)" if pls.lower() == "auto" else "var(--fw-success)"
         c1, c2 = st.columns(2)
         with c1:
             st.markdown(
-                f'<div style="padding:6px 4px;font-size:13px">'
-                f"Passive Link State: "
+                f'<div class="fw-kv-row">'
+                f'<span class="fw-kv-label">Passive Link State <small>(default: Shutdown)</small></span>'
                 f'<span style="color:{pls_color};font-weight:700">{pls.upper()}</span>'
-                f'<span style="font-size:11px;color:#8b949e"> (default: Shutdown)</span>'
                 f"</div>",
                 unsafe_allow_html=True,
             )
@@ -174,9 +153,7 @@ def _render_ha(parser):
 
 
 def render_pa_device(parser):
-    st.subheader("⚙️ Device")
-
-    tabs = st.tabs(
+    tab = lazy_tabs(
         [
             "Setup",
             "High Availability",
@@ -187,11 +164,12 @@ def render_pa_device(parser):
             "Log Settings",
             "Session",
             "User-ID",
-        ]
+        ],
+        key="pa_dev_tab",
     )
 
     # ── Setup ──────────────────────────────────────────────────────────────
-    with tabs[0]:
+    if tab == "Setup":
         st.markdown("#### General Settings")
         _dict_table(
             parser.get_general_settings(),
@@ -259,11 +237,11 @@ def render_pa_device(parser):
         )
 
     # ── High Availability ──────────────────────────────────────────────────
-    with tabs[1]:
+    elif tab == "High Availability":
         _render_ha(parser)
 
     # ── Administrators ─────────────────────────────────────────────────────
-    with tabs[2]:
+    elif tab == "Administrators":
         st.markdown("#### Administrators")
         rows = parser.get_admins()
         if rows:
@@ -304,7 +282,7 @@ def render_pa_device(parser):
             st.info("No local user groups found.")
 
     # ── Auth Profiles ──────────────────────────────────────────────────────
-    with tabs[3]:
+    elif tab == "Auth Profiles":
         st.markdown("#### Authentication Profiles")
         rows = parser.get_auth_profiles()
         if rows:
@@ -364,7 +342,7 @@ def render_pa_device(parser):
             st.info("No MFA profiles found.")
 
     # ── Certificates ───────────────────────────────────────────────────────
-    with tabs[4]:
+    elif tab == "Certificates":
         st.markdown("#### Certificates")
         rows = parser.get_certificates()
         if rows:
@@ -410,7 +388,7 @@ def render_pa_device(parser):
             st.info("No SSL decrypt exclusions found.")
 
     # ── Server Profiles ────────────────────────────────────────────────────
-    with tabs[5]:
+    elif tab == "Server Profiles":
         st.markdown("#### Syslog Profiles")
         rows = parser.get_syslog_profiles()
         if rows:
@@ -463,7 +441,7 @@ def render_pa_device(parser):
             st.info("No SSH service profiles found.")
 
     # ── Log Settings ───────────────────────────────────────────────────────
-    with tabs[6]:
+    elif tab == "Log Settings":
         log_tabs = parser.get_log_settings_tables()
 
         st.markdown("#### Syslog (Direct)")
@@ -507,7 +485,7 @@ def render_pa_device(parser):
             _dict_table(alarm, key="pa_alarms", fname="pa_alarm_settings.csv")
 
     # ── Session ────────────────────────────────────────────────────────────
-    with tabs[7]:
+    elif tab == "Session":
         st.markdown("#### Session Settings")
         _dict_table(
             parser.get_session_settings(),
@@ -547,7 +525,7 @@ def render_pa_device(parser):
                     )
 
     # ── User-ID ────────────────────────────────────────────────────────────
-    with tabs[8]:
+    elif tab == "User-ID":
         uid = parser.get_user_id_info()
         if not uid:
             st.info("No User-ID configuration found.")

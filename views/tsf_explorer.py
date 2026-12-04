@@ -41,44 +41,28 @@ from tsf.indexer import (
     search_content,
 )
 from tsf.file_preview import preview_file, page_containing_line, human_size
+from views.ui_theme import get_palette
 
 # ── colour aliases (read from current theme each render) ──────────────────────
 
 
 def _pal():
-    theme = st.session_state.get("theme", "dark")
-    if theme == "dark":
-        return {
-            "bg": "#0d1117",
-            "panel": "#161b22",
-            "border": "#30363d",
-            "text": "#e6edf3",
-            "dim": "#8b949e",
-            "accent": "#3a7bd5",
-            "accent2": "#58a6ff",
-            "success": "#3fb950",
-            "warn": "#d29922",
-            "danger": "#f85149",
-            "hover": "#21262d",
-            "selected": "#1f3555",
-            "code_bg": "#0d1117",
-            "scrollbar": "#30363d",
-        }
+    p = get_palette()
     return {
-        "bg": "#f6f8fa",
-        "panel": "#ffffff",
-        "border": "#d0d7de",
-        "text": "#1f2328",
-        "dim": "#656d76",
-        "accent": "#0969da",
-        "accent2": "#0550ae",
-        "success": "#1a7f37",
-        "warn": "#9a6700",
-        "danger": "#cf222e",
-        "hover": "#f3f4f6",
-        "selected": "#dbeafe",
-        "code_bg": "#f6f8fa",
-        "scrollbar": "#d0d7de",
+        "bg": p["bg"],
+        "panel": p["surface"],
+        "border": p["border"],
+        "text": p["text"],
+        "dim": p["text_muted"],
+        "accent": p["accent"],
+        "accent2": p["accent_soft"],
+        "success": p["success"],
+        "warn": p["warning"],
+        "danger": p["danger"],
+        "hover": p["hover"],
+        "selected": p["selected"],
+        "code_bg": p["code_bg"],
+        "scrollbar": p["border"],
     }
 
 
@@ -396,7 +380,7 @@ def _render_dir_node(state: IndexState, dir_path: str, depth: int, p: dict):
             if st.button(
                 f"{icon} {dir_name}",
                 key=f"dir_{subdir}",
-                use_container_width=True,
+                width="stretch",
                 help=subdir,
             ):
                 if is_open:
@@ -431,7 +415,7 @@ def _render_dir_node(state: IndexState, dir_path: str, depth: int, p: dict):
             if st.button(
                 label,
                 key=key,
-                use_container_width=True,
+                width="stretch",
                 help=f"{entry.rel_path} ({human_size(entry.size_bytes)})",
             ):
                 _open_file(entry.abs_path, entry.rel_path, jump_line=0)
@@ -639,7 +623,7 @@ def _render_filename_result(entry: "FileEntry", q: str, state: IndexState, p: di
         f"{icon}  {entry.name}",
         key=card_key,
         help=f"Open {entry.rel_path}",
-        use_container_width=True,
+        width="stretch",
     ):
         _open_file(entry.abs_path, entry.rel_path, jump_line=0)
 
@@ -701,7 +685,7 @@ def _render_content_results(
                 if st.button(
                     f"Open file to see all {n} matches →",
                     key=f"ct_open_{rel_path}",
-                    use_container_width=True,
+                    width="stretch",
                 ):
                     _open_file(
                         entry.abs_path, rel_path, jump_line=matches[0].line_number

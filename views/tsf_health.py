@@ -30,7 +30,7 @@ def render_health(state):
         if values:
             st.subheader(title)
             st.bar_chart({"Metric": [r["Metric"] for r in values], "Percent": [float(r["Value"][:-1]) for r in values]}, x="Metric", y="Percent")
-    st.dataframe(rows, hide_index=True, use_container_width=True)
+    st.dataframe(rows, hide_index=True, width="stretch")
     st.caption("Source paths and line numbers can be located in File Explorer. Multiple observations are not assumed to be current.")
     output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=["Metric","Value","Status","Source","Line","Command","Evidence"])

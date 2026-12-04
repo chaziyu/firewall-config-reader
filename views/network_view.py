@@ -3,6 +3,7 @@
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
+from views.ui_theme import get_palette, lazy_tabs
 
 
 def _show(
@@ -21,20 +22,8 @@ def _show(
 
 
 def render_network(parser):
-    st.subheader("Network Configuration")
-
-    (
-        tab_ipam,
-        tab_ext,
-        tab_sdwan,
-        tab_static,
-        tab_policy,
-        tab_rip,
-        tab_ospf,
-        tab_bgp,
-        tab_obj,
-        tab_mcast,
-    ) = st.tabs(
+    pal = get_palette()
+    tab = lazy_tabs(
         [
             "IPAM",
             "FortiExtender",
@@ -46,11 +35,12 @@ def render_network(parser):
             "BGP",
             "Routing Objects",
             "Multicast",
-        ]
+        ],
+        key="fg_net_tab",
     )
 
     # ── IPAM ──────────────────────────────────────────────────
-    with tab_ipam:
+    if tab == "IPAM":
         st.markdown("#### IP Address Management")
         _show(
             parser.parse_ipam(),
@@ -60,7 +50,7 @@ def render_network(parser):
         )
 
     # ── FortiExtender ──────────────────────────────────────────
-    with tab_ext:
+    elif tab == "FortiExtender":
         st.markdown("#### FortiExtender Devices")
         _show(
             parser.parse_fortiextender(),
@@ -70,7 +60,7 @@ def render_network(parser):
         )
 
     # ── SD-WAN ────────────────────────────────────────────────
-    with tab_sdwan:
+    elif tab == "SD-WAN":
         sdwan = parser.parse_sdwan()
         if not sdwan:
             st.info("No SD-WAN configuration found.")
@@ -124,7 +114,9 @@ def render_network(parser):
 
             def _hl_svc(row):
                 if str(row.get("Status", "")).lower() == "disable":
-                    return ["background-color:#fdecea;color:#999"] * len(row)
+                    return [
+                        f"background-color:{pal['row_disabled_bg']};color:{pal['row_disabled_fg']}"
+                    ] * len(row)
                 return [""] * len(row)
 
             _show(
@@ -145,14 +137,13 @@ def render_network(parser):
             )
 
     # ── Static Routes ─────────────────────────────────────────
-    with tab_static:
-        st.markdown("#### Static Routes")
+    elif tab == "Static Routes":
         rows = parser.parse_static_routes()
 
         def _hl_static(row):
             if str(row.get("Status", "")).lower() == "disable":
                 return [
-                    "background-color:#fdecea;color:#999;text-decoration:line-through"
+                    f"background-color:{pal['row_disabled_bg']};color:{pal['row_disabled_fg']};text-decoration:line-through"
                 ] * len(row)
             return [""] * len(row)
 
@@ -168,14 +159,13 @@ def render_network(parser):
         )
 
     # ── Policy Routes ─────────────────────────────────────────
-    with tab_policy:
-        st.markdown("#### Policy Routes")
+    elif tab == "Policy Routes":
         rows = parser.parse_policy_routes()
 
         def _hl_pr(row):
             if str(row.get("Status", "")).lower() == "disable":
                 return [
-                    "background-color:#fdecea;color:#999;text-decoration:line-through"
+                    f"background-color:{pal['row_disabled_bg']};color:{pal['row_disabled_fg']};text-decoration:line-through"
                 ] * len(row)
             return [""] * len(row)
 
@@ -191,7 +181,7 @@ def render_network(parser):
         )
 
     # ── RIP ───────────────────────────────────────────────────
-    with tab_rip:
+    elif tab == "RIP":
         rip = parser.parse_rip()
         if not rip:
             st.info("No RIP configuration found.")
@@ -215,7 +205,7 @@ def render_network(parser):
             )
 
     # ── OSPF ──────────────────────────────────────────────────
-    with tab_ospf:
+    elif tab == "OSPF":
         ospf = parser.parse_ospf()
         if not ospf:
             st.info("No OSPF configuration found.")
@@ -249,7 +239,7 @@ def render_network(parser):
             )
 
     # ── BGP ───────────────────────────────────────────────────
-    with tab_bgp:
+    elif tab == "BGP":
         bgp = parser.parse_bgp()
         if not bgp:
             st.info("No BGP configuration found.")
@@ -276,7 +266,7 @@ def render_network(parser):
             )
 
     # ── Routing Objects ───────────────────────────────────────
-    with tab_obj:
+    elif tab == "Routing Objects":
         obj = parser.parse_routing_objects()
         st.markdown("##### Prefix Lists")
         _show(
@@ -301,7 +291,7 @@ def render_network(parser):
         )
 
     # ── Multicast ─────────────────────────────────────────────
-    with tab_mcast:
+    elif tab == "Multicast":
         mcast = parser.parse_multicast()
         if not mcast:
             st.info("No Multicast configuration found.")

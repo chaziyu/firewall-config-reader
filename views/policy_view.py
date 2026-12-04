@@ -10,4 +10,4 @@ def render_policy_table(rows: list[dict], vendor: str):
         )
         return
     df = pd.DataFrame(rows)
-    st.dataframe(df, use_container_width=True)
+    st.dataframe(df, width="stretch")

@@ -68,7 +68,7 @@ def render(state=None):
         cols=['File','Timestamp','Level','Category','Event','State','Source','Destination','Session','Trace','Line']
         ordered=sorted(filtered,key=lambda r:(not bool(r["Timestamp"]),r["Timestamp"],r["Line"]))
         page=st.number_input("Timeline page",min_value=1,max_value=max(1,(len(ordered)+249)//250),step=1,key="log_timeline_page")
-        st.dataframe(pd.DataFrame(ordered[(page-1)*250:page*250],columns=cols),hide_index=True,use_container_width=True)
+        st.dataframe(pd.DataFrame(ordered[(page-1)*250:page*250],columns=cols),hide_index=True,width="stretch")
         st.caption("250 events per page. Export filtered events below for the complete selection.")
     with sessions:
         pairs=vpn_sessions(rows)

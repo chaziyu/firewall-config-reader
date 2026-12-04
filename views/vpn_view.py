@@ -1,12 +1,13 @@
 import streamlit as st
 import pandas as pd
+from views.ui_theme import lazy_tabs
 
 
 def _show_table(rows, empty_msg="Not configured"):
     if not rows:
         st.info(empty_msg)
         return
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 
 def _metric(label, value):
@@ -64,7 +65,7 @@ def _ipsec_detail(phase1, phase2_list):
             enc  = parts[0].upper() if len(parts) > 0 else "-"
             auth = parts[1].upper() if len(parts) > 1 else "-"
             prop_rows.append({"Encryption": enc, "Authentication": auth})
-        st.dataframe(pd.DataFrame(prop_rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(prop_rows), width="stretch", hide_index=True)
     else:
         st.info("No proposal configured.")
 
@@ -109,7 +110,7 @@ def _ipsec_detail(phase1, phase2_list):
                         "Authentication": parts[1].upper() if len(parts) > 1 else "-",
                     })
                 if prop_rows:
-                    st.dataframe(pd.DataFrame(prop_rows), use_container_width=True, hide_index=True)
+                    st.dataframe(pd.DataFrame(prop_rows), width="stretch", hide_index=True)
 
                 c1, c2, c3, c4 = st.columns(4)
                 c1.metric("DH Group",      p2.get("dhgrp", "-"))
@@ -173,21 +174,25 @@ def _ssl_portal_detail(portal):
     st.divider()
     st.markdown("#### Predefined Bookmarks")
     if bookmarks:
-        st.dataframe(pd.DataFrame(bookmarks), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(bookmarks), width="stretch", hide_index=True)
     else:
         st.info("No predefined bookmarks configured.")
 
 
 def render_vpn(parser):
-    st.subheader("VPN Configuration")
-
-    tab_ipsec, tab_conc, tab_portal, tab_ssl_settings, tab_ssl_clients = st.tabs([
-        "IPSec Tunnels", "IPSec Concentrator",
-        "SSL-VPN Portals", "SSL-VPN Settings", "SSL-VPN Clients"
-    ])
+    tab = lazy_tabs(
+        [
+            "IPSec Tunnels",
+            "IPSec Concentrator",
+            "SSL-VPN Portals",
+            "SSL-VPN Settings",
+            "SSL-VPN Clients",
+        ],
+        key="fg_vpn_tab",
+    )
 
     # ── IPSec Tunnels ─────────────────────────────────────────────────────────
-    with tab_ipsec:
+    if tab == "IPSec Tunnels":
         st.markdown("#### IPSec Tunnels")
         phase1_list = parser.parse_ipsec_phase1()
         phase2_list = parser.parse_ipsec_phase2()
@@ -208,7 +213,7 @@ def render_vpn(parser):
             df = pd.DataFrame(summary)
             st.dataframe(
                 df,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 column_config={
                     "Status": st.column_config.TextColumn("Status"),
@@ -227,12 +232,12 @@ def render_vpn(parser):
                 _ipsec_detail(phase1, phase2_list)
 
     # ── IPSec Concentrator ────────────────────────────────────────────────────
-    with tab_conc:
+    elif tab == "IPSec Concentrator":
         st.markdown("#### IPSec Concentrator")
         _show_table(parser.parse_ipsec_concentrator(), "No IPSec concentrators configured.")
 
     # ── SSL-VPN Portals ───────────────────────────────────────────────────────
-    with tab_portal:
+    elif tab == "SSL-VPN Portals":
         st.markdown("#### SSL-VPN Portals")
         portals = parser.parse_ssl_portals()
         if not portals:
@@ -245,7 +250,7 @@ def render_vpn(parser):
                 "IP Pools":    p["ip_pools"],
                 "Split Tunneling": p["split_tunneling"],
             } for p in portals]
-            st.dataframe(pd.DataFrame(summary), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(summary), width="stretch", hide_index=True)
 
             st.divider()
             st.markdown("#### Portal Details")
@@ -257,7 +262,7 @@ def render_vpn(parser):
                 _ssl_portal_detail(portal)
 
     # ── SSL-VPN Settings ──────────────────────────────────────────────────────
-    with tab_ssl_settings:
+    elif tab == "SSL-VPN Settings":
         st.markdown("#### SSL-VPN Settings")
         settings = parser.parse_ssl_settings()
         if not settings:
@@ -295,15 +300,15 @@ def render_vpn(parser):
             st.markdown("##### Authentication / Portal Mapping")
             auth_rules = settings.get("auth_rules", [])
             if auth_rules:
-                st.dataframe(pd.DataFrame(auth_rules), use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(auth_rules), width="stretch", hide_index=True)
             else:
                 default_portal = settings.get("default_portal", "full-access")
                 st.dataframe(pd.DataFrame([{
                     "Users/Groups": "All Other Users/Groups",
                     "Portal":       default_portal,
-                }]), use_container_width=True, hide_index=True)
+                }]), width="stretch", hide_index=True)
 
     # ── SSL-VPN Clients ───────────────────────────────────────────────────────
-    with tab_ssl_clients:
+    elif tab == "SSL-VPN Clients":
         st.markdown("#### SSL-VPN Clients")
         _show_table(parser.parse_ssl_clients(), "No SSL-VPN client configurations found.")

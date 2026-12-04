@@ -68,7 +68,7 @@ def render_smart_search(state):
             st.code(r["Text"], language=None)
             if r["Context"]:
                 st.code(r["Context"], language=None)
-    st.dataframe([{k:v for k,v in r.items() if k!="Context"} for r in filtered[(page-1)*25:page*25]], hide_index=True, use_container_width=True)
+    st.dataframe([{k:v for k,v in r.items() if k!="Context"} for r in filtered[(page-1)*25:page*25]], hide_index=True, width="stretch")
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=["File","Line","Text","Context"])
     writer.writeheader()

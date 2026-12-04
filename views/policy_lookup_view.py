@@ -124,7 +124,7 @@ def _proto_ok(pol_svc: str, proto_key: str) -> bool:
 
 def _lbl(txt: str):
     st.markdown(
-        f'<p style="margin:8px 0 3px;font-size:11px;color:#8b949e;'
+        f'<p style="margin:8px 0 3px;font-size:11px;color:var(--fw-text-muted);'
         f'font-weight:700;text-transform:uppercase">{txt}</p>',
         unsafe_allow_html=True,
     )
@@ -138,10 +138,9 @@ def _lbl(txt: str):
 def render_policy_lookup(fg):
     st.markdown(
         '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
-        '<span style="font-size:22px">🔍</span>'
-        '<span style="font-size:20px;font-weight:800;color:#e6edf3">Policy Lookup</span>'
+        '<span style="font-size:18px;font-weight:800;color:var(--fw-text)">Policy Lookup</span>'
         "</div>"
-        '<div style="font-size:13px;color:#8b949e;margin-bottom:14px">'
+        '<div style="font-size:13px;color:var(--fw-text-muted);margin-bottom:14px">'
         "Simulates traffic and finds the <b>first matching</b> policy (top-to-bottom). "
         "Leave any field blank or choose <b>any</b> to use it as a wildcard. "
         "All conditions are combined with <b>AND</b> logic. "
@@ -158,7 +157,7 @@ def render_policy_lookup(fg):
 
     # ── Parameter form ─────────────────────────────────────────────────────
     st.markdown(
-        '<div style="background:#161b22;border:1px solid #30363d;'
+        '<div style="background:var(--fw-surface);border:1px solid var(--fw-border);'
         'border-radius:12px;padding:16px 18px;margin-bottom:14px">',
         unsafe_allow_html=True,
     )
@@ -369,40 +368,39 @@ def render_policy_lookup(fg):
 
     if match:
         action = str(match.get("Action", "-")).upper()
-        ac = "#3fb950" if action == "ACCEPT" else "#f85149"
-        ab = "#0d2b15" if action == "ACCEPT" else "#2b0d0d"
-        icon = "✅" if action == "ACCEPT" else "🚫"
+        is_accept = action == "ACCEPT"
+        ac = "var(--fw-success)" if is_accept else "var(--fw-danger)"
+        card_cls = "fw-status-card-allow" if is_accept else "fw-status-card-deny"
 
         st.markdown(
-            f'<div style="background:{ab};border:2px solid {ac}55;'
-            f'border-radius:14px;padding:20px 24px;margin:10px 0">'
+            f'<div class="fw-status-card {card_cls}" style="border-width:1px;border-left-width:4px;padding:18px 22px;margin:10px 0">'
             f'<div style="font-size:11px;color:{ac};font-weight:700;'
             f'text-transform:uppercase;letter-spacing:.8px;margin-bottom:10px">'
-            f"{icon} First Matching Policy</div>"
-            f'<div style="display:flex;gap:36px;flex-wrap:wrap;align-items:flex-end">'
+            f"First Matching Policy</div>"
+            f'<div style="display:flex;gap:32px;flex-wrap:wrap;align-items:flex-end">'
             + "".join(
                 [
-                    f'<div><div style="font-size:11px;color:#8b949e">{lbl}</div>'
+                    f'<div><div style="font-size:11px;color:var(--fw-text-muted)">{lbl}</div>'
                     f'<div style="font-size:{sz};font-weight:900;color:{col};'
                     f'line-height:1.1">{val}</div></div>'
                     for lbl, val, sz, col in [
-                        ("Policy ID", f'#{match.get("ID","?")}', "28px", "#e6edf3"),
-                        ("Name", match.get("Name", "-"), "18px", "#e6edf3"),
-                        ("Action", action, "28px", ac),
+                        ("Policy ID", f'#{match.get("ID","?")}', "26px", "var(--fw-text)"),
+                        ("Name", match.get("Name", "-"), "18px", "var(--fw-text)"),
+                        ("Action", action, "26px", ac),
                         (
                             "Src Interface",
                             match.get("Src Interface", "-"),
                             "13px",
-                            "#e6edf3",
+                            "var(--fw-text)",
                         ),
                         (
                             "Dst Interface",
                             match.get("Dst Interface", "-"),
                             "13px",
-                            "#e6edf3",
+                            "var(--fw-text)",
                         ),
-                        ("Service", match.get("Service", "-"), "13px", "#e6edf3"),
-                        ("NAT", match.get("NAT", "-"), "13px", "#e6edf3"),
+                        ("Service", match.get("Service", "-"), "13px", "var(--fw-text)"),
+                        ("NAT", match.get("NAT", "-"), "13px", "var(--fw-text)"),
                     ]
                 ]
             )
@@ -416,11 +414,10 @@ def render_policy_lookup(fg):
     else:
         # ── Implicit Deny ──────────────────────────────────────────────────
         st.markdown(
-            '<div style="background:#2b0d0d;border:2px solid #f8514955;'
-            'border-radius:14px;padding:20px 24px;margin:10px 0">'
-            '<div style="font-size:18px;font-weight:800;color:#f85149;margin-bottom:8px">'
-            "❌ No Matching Policy — Traffic DENIED (Implicit Deny)</div>"
-            '<div style="font-size:13px;color:#cdd9e5">'
+            '<div class="fw-status-card fw-status-card-deny" style="padding:18px 22px;margin:10px 0">'
+            '<div style="font-size:16px;font-weight:800;color:var(--fw-danger);margin-bottom:6px">'
+            "No Matching Policy — Traffic DENIED (Implicit Deny)</div>"
+            '<div style="font-size:13px;color:var(--fw-text-muted)">'
             "The simulated traffic did not match any enabled policy.<br>"
             "Traffic would be dropped by the firewall's implicit deny rule at the "
             "bottom of the policy list.</div></div>",
