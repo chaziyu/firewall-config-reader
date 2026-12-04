@@ -20,11 +20,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install -r requirements.txt
-      - run: python -m compileall -q app.py parsers tsf views tests windows_launcher.py
-      - run: python -m unittest discover -s tests -p 'test_*.py'
-      - run: python -m pip check
-      - run: python -c "import streamlit, pandas, pyarrow, openpyxl, docx, reportlab"
+      - run: python -m venv .ci-venv
+      - run: .\.ci-venv\Scripts\python.exe -m pip install -r requirements.txt
+      - run: .\.ci-venv\Scripts\python.exe -m compileall -q app.py parsers tsf views tests windows_launcher.py
+      - run: .\.ci-venv\Scripts\python.exe -m unittest discover -s tests -p 'test_*.py'
+      - run: .\.ci-venv\Scripts\python.exe -m pip check
+      - run: .\.ci-venv\Scripts\python.exe -c "import streamlit, pandas, pyarrow, openpyxl, docx, reportlab"
   publish:
     needs: compatibility
     runs-on: windows-latest
