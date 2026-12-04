@@ -4,7 +4,7 @@ import streamlit as st
 import pandas as pd
 from parsers.palo_policies import PaloPoliciesParser
 from views.table_utils import st_table
-from views.ui_theme import get_palette, lazy_tabs
+from views.ui_theme import get_palette, lazy_tabs, render_status_card
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -64,8 +64,15 @@ def _show_policy(rows, key: str, label: str = ""):
     )
 
 
+@st.fragment
 def _test_match_widget(parser, policy_type):
-    with st.expander("🔍 Test Policy Match", expanded=False):
+    with st.expander("🔍 Policy Lookup", expanded=False):
+        st.markdown(
+            '<div style="font-size:13px;color:var(--fw-text-muted);margin-bottom:10px">'
+            "Evaluated <b>top-to-bottom</b> across matching zones, interfaces, addresses, and service. "
+            "First match wins.</div>",
+            unsafe_allow_html=True,
+        )
         zones = ["any"] + parser.get_zones_list()
         intfs = ["any"] + (getattr(parser, "get_interfaces_list", lambda: [])())
         c1, c2 = st.columns(2)
@@ -84,14 +91,14 @@ def _test_match_widget(parser, policy_type):
             dst_ip = st.text_input(
                 "Destination IP", placeholder="8.8.8.8", key=f"dip_{policy_type}"
             )
-            dst_p = st.text_input("Dest Port", value="443", key=f"dp_{policy_type}")
+            dst_p = st.text_input("Destination Port", value="443", key=f"dp_{policy_type}")
         proto = st.selectbox(
             "Protocol", ["tcp", "udp", "icmp", "any"], key=f"pr_{policy_type}"
         )
 
-        if st.button("Trace Traffic Match", key=f"btn_{policy_type}"):
+        if st.button("▶ Evaluate Policy", key=f"btn_{policy_type}", type="primary"):
             if not src_ip or not dst_ip:
-                st.error("Please enter both Source and Destination IP addresses.")
+                st.warning("Please enter both Source and Destination IP addresses.")
             else:
                 res = parser.test_policy_match(
                     policy_type,
@@ -106,17 +113,19 @@ def _test_match_widget(parser, policy_type):
                     proto,
                 )
                 if res["matched"]:
-                    st.success("✅ **Traffic Matched!**")
-                    st.write(f"**Result:** {res['reason']}")
-                    if res.get("rule"):
+                    rule = res.get("rule") or {}
+                    action = str(rule.get("Action", "allow")).lower()
+                    tone = "deny" if action in ("deny", "drop", "reset-client", "reset-server", "reset-both") else "allow"
+                    render_status_card("First Matching Policy", res["reason"], tone=tone)
+                    if rule:
                         st_table(
-                            [res["rule"]],
+                            [rule],
                             key=f"match_result_{policy_type}",
                             export_filename=f"pa_match_{policy_type}.csv",
+                            use_fragment=False,
                         )
                 else:
-                    st.error("🚫 **Traffic Dropped**")
-                    st.info(res["reason"])
+                    render_status_card("No Matching Policy", res["reason"], tone="deny")
 
 
 # ── main render ────────────────────────────────────────────────────────────────

@@ -30,6 +30,7 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
@@ -96,9 +97,9 @@ class IndexState:
         default_factory=dict
     )  # dir → [rel_paths]
 
-    # Content index is built asynchronously
-    content_ready: bool = False
-    content_progress: float = 0.0  # 0.0 → 1.0
+    # Content search is ready immediately (on-demand parallel scan)
+    content_ready: bool = True
+    content_progress: float = 1.0  # 0.0 → 1.0
     content_error: str = ""
     _content_lines: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
     # rel_path → [(line_no, line_text), ...]
@@ -169,21 +170,15 @@ def build_file_index(session_id: str, session_root: Path) -> IndexState:
 
 def start_content_indexing(session_id: str) -> None:
     """
-    Launch a daemon thread to content-index all text files for session_id.
-    The IndexState must already exist (call build_file_index first).
+    Mark content search ready for session_id (on-demand search requires no pre-index).
+    Kept as a lightweight no-op for caller compatibility.
     """
     with _index_lock:
         state = _indexes.get(session_id)
     if state is None:
         return
-
-    t = threading.Thread(
-        target=_content_index_worker,
-        args=(state,),
-        daemon=True,
-        name=f"tsf-content-{session_id[:8]}",
-    )
-    t.start()
+    state.content_ready = True
+    state.content_progress = 1.0
 
 
 def get_index(session_id: str) -> IndexState | None:
@@ -222,35 +217,76 @@ def search_content(
     max_results: int = 500,
 ) -> list[ContentMatch]:
     """
-    Case-insensitive substring search across all indexed line content.
+    Case-insensitive on-demand parallel substring search across indexed text files.
     Returns up to max_results ContentMatch objects.
-
-    If content indexing is still in progress, searches only the lines
-    indexed so far (partial results).
     """
-    if not query or not state.content_ready and not state._content_lines:
+    if not query or max_results <= 0:
         return []
 
-    q = query.lower()
-    results: list[ContentMatch] = []
+    candidates = sorted(
+        (
+            e
+            for e in state.file_index.values()
+            if e.is_text and 0 < e.size_bytes <= MAX_CONTENT_FILE_BYTES
+        ),
+        key=lambda e: e.size_bytes,
+    )
+    if not candidates:
+        return []
 
-    with state._lock:
-        items = list(state._content_lines.items())
+    q_lower = query.lower()
+    q_ascii = q_lower.encode("ascii") if q_lower.isascii() else None
+    stop_event = threading.Event()
 
-    for rel_path, lines in items:
-        for line_no, line_text in lines:
-            if q in line_text.lower():
-                results.append(
+    def _scan_file(entry: FileEntry) -> list[ContentMatch]:
+        if stop_event.is_set():
+            return []
+        try:
+            with entry.abs_path.open("rb") as f:
+                head = f.read(BINARY_DETECT_BYTES)
+                if not head or _is_binary(head):
+                    return []
+                raw = head + f.read()
+        except OSError:
+            return []
+
+        if q_ascii is not None and q_ascii not in raw.lower():
+            return []
+
+        text = raw.decode("utf-8", errors="replace")
+        if q_ascii is None and q_lower not in text.lower():
+            return []
+
+        matches: list[ContentMatch] = []
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if stop_event.is_set():
+                break
+            if q_lower in line.lower():
+                matches.append(
                     ContentMatch(
-                        rel_path=rel_path,
+                        rel_path=entry.rel_path,
                         line_number=line_no,
-                        line_text=line_text,
+                        line_text=line.strip(),
                     )
                 )
-                if len(results) >= max_results:
-                    return results
+                if len(matches) >= max_results:
+                    break
+        return matches
 
-    return results
+    results: list[ContentMatch] = []
+    max_workers = min(8, max(2, os.cpu_count() or 4))
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = [executor.submit(_scan_file, entry) for entry in candidates]
+        for future in as_completed(futures):
+            file_matches = future.result()
+            if not file_matches:
+                continue
+            results.extend(file_matches)
+            if len(results) >= max_results:
+                stop_event.set()
+                break
+
+    return results[:max_results]
 
 
 # ── Directory tree helpers ────────────────────────────────────────────────────
@@ -331,38 +367,3 @@ def _is_binary(data: bytes) -> bool:
         return False
     non_text = sum(1 for b in sample if b < 9 or (13 < b < 32 and b not in (9, 10, 13)))
     return (non_text / len(sample)) > 0.10
-
-
-def _content_index_worker(state: IndexState) -> None:
-    """Background thread: read and index text file lines."""
-    text_entries = [
-        e
-        for e in state.file_index.values()
-        if e.is_text and e.size_bytes <= MAX_CONTENT_FILE_BYTES
-    ]
-    total = len(text_entries)
-    if total == 0:
-        state.content_ready = True
-        return
-
-    for idx, entry in enumerate(text_entries):
-        try:
-            raw = entry.abs_path.read_bytes()
-            if _is_binary(raw):
-                continue
-            text = raw.decode("utf-8", errors="replace")
-            lines = []
-            for line_no, line in enumerate(text.splitlines(), 1):
-                stripped = line.strip()
-                if stripped:
-                    lines.append((line_no, stripped))
-
-            with state._lock:
-                state._content_lines[entry.rel_path] = lines
-
-        except OSError:
-            pass
-
-        state.content_progress = (idx + 1) / total
-
-    state.content_ready = True

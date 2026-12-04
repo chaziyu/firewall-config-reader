@@ -27,6 +27,7 @@ State keys used (all namespaced with "tsf_")
 
 from __future__ import annotations
 
+import hashlib
 import html
 from pathlib import Path
 
@@ -40,7 +41,13 @@ from tsf.indexer import (
     search_filenames,
     search_content,
 )
-from tsf.file_preview import preview_file, page_containing_line, human_size
+from tsf.file_preview import (
+    preview_file,
+    page_containing_line,
+    read_page,
+    search_in_file,
+    human_size,
+)
 from views.ui_theme import get_palette
 
 # ── colour aliases (read from current theme each render) ──────────────────────
@@ -80,6 +87,9 @@ def _init_state():
         "tsf_search_mode": "filename",
         "tsf_fn_results": [],
         "tsf_ct_results": [],
+        "tsf_lines_per_page": 500,
+        "tsf_in_file_q": "",
+        "tsf_in_file_matches": [],
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -133,6 +143,64 @@ def _inject_tsf_css():
 .tsf-tree-dir  {{ font-weight:600; }}
 .tsf-tree-file {{ opacity:.9; }}
 .tsf-tree-icon {{ flex-shrink:0; font-size:14px; }}
+
+.st-key-tsf_tree_root [data-testid="stVerticalBlock"] {{
+    gap: 2px !important;
+}}
+.st-key-tsf_tree_root [data-testid="stButton"],
+.st-key-tsf_tree_root .stButton {{
+    width: 100% !important;
+}}
+.st-key-tsf_tree_root [data-testid="stButton"] button,
+.st-key-tsf_tree_root .stButton button {{
+    display: flex !important;
+    width: 100% !important;
+    justify-content: flex-start !important;
+    align-items: center !important;
+    text-align: left !important;
+    min-height: 30px !important;
+    padding: 4px 10px !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    border-radius: 6px !important;
+    color: {p['text']} !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}}
+.st-key-tsf_tree_root [data-testid="stButton"] button > div,
+.st-key-tsf_tree_root .stButton button > div,
+.st-key-tsf_tree_root .stButton button [data-testid="stMarkdownContainer"] {{
+    width: 100% !important;
+    display: flex !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+}}
+.st-key-tsf_tree_root .stButton button p {{
+    width: 100% !important;
+    text-align: left !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+}}
+.st-key-tsf_tree_root .stButton button:hover {{
+    background: {p['hover']} !important;
+    border-color: {p['border']}88 !important;
+}}
+.st-key-tsf_tree_root .st-key-tsf_selected_file .stButton button {{
+    background: {p['selected']} !important;
+    border-color: {p['accent']} !important;
+    border-left: 3px solid {p['accent']} !important;
+    color: {p['accent2']} !important;
+    font-weight: 600 !important;
+}}
+.st-key-tsf_tree_root [class*="st-key-tsf_sub_"] {{
+    padding-left: 14px !important;
+    margin-left: 10px !important;
+    border-left: 1px solid {p['border']}66 !important;
+}}
 
 /* ── File viewer ─────────────────────────── */
 .tsf-viewer-header {{
@@ -216,16 +284,78 @@ def _inject_tsf_css():
 # ── Main entry point ──────────────────────────────────────────────────────────
 
 
-def render_tsf_explorer(state: IndexState):
+def open_in_explorer(state: IndexState, rel_path: str, line_no: int = 0) -> bool:
+    """Open a file from any TSF section, expand its parent folders, and switch to File Explorer."""
+    entry = state.file_index.get(rel_path)
+    if entry is None:
+        return False
+    open_dirs = st.session_state.setdefault("tsf_open_dirs", set())
+    parts = rel_path.split("/")[:-1]
+    for i in range(1, len(parts) + 1):
+        open_dirs.add("/".join(parts[:i]))
+
+    result = preview_file(
+        entry.abs_path,
+        lines_per_page=st.session_state.get("tsf_lines_per_page", 500),
+    )
+    st.session_state.tsf_open_file = rel_path
+    st.session_state.tsf_preview = result
+    st.session_state.tsf_jump_line = line_no
+    if line_no > 0 and result.success:
+        st.session_state.tsf_page = page_containing_line(result, line_no)
+    else:
+        st.session_state.tsf_page = 0
+    st.session_state.tsf_search_q = ""
+    st.session_state.tsf_in_file_q = ""
+    st.session_state.tsf_in_file_matches = []
+    st.session_state._tsf_sync_controls = True
+    st.session_state.tsf_pending_section = "File Explorer"
+    st.rerun()
+    return True
+
+
+def _compute_dir_counts(state: IndexState) -> dict[str, int]:
+    """Count total indexed files recursively under each relative directory path."""
+    counts: dict[str, int] = {}
+    for entry in state.file_index.values():
+        parent = entry.parent_dir
+        if not parent:
+            continue
+        parts = parent.split("/")
+        for i in range(1, len(parts) + 1):
+            d = "/".join(parts[:i])
+            counts[d] = counts.get(d, 0) + 1
+    return counts
+
+
+def render_tsf_explorer(state: IndexState, selected_section: str = "File Explorer"):
     """Called from app.py when tsf_session is active."""
     _init_state()
     _inject_tsf_css()
     p = _pal()
 
+    mode = selected_section or "File Explorer"
+    if mode == "Log Analyzer":
+        from views.readable_logs import render
+        render(state)
+        return
+    if mode in ("Evidence & TAC Bundle", "Evidence Search", "TAC Evidence"):
+        from views.tsf_review import render
+        render(state, mode)
+        return
+    if mode == "Smart Search":
+        from views.tsf_smart_search import render_smart_search
+        render_smart_search(state)
+        return
+    if mode in ("Health Check", "Health Report"):
+        from views.tsf_health import render_health
+        render_health(state)
+        return
+
     session_root = state.session_root
     total_files = len(state.file_index)
 
-    # ── Page header ───────────────────────────────────────────────────────
+    # ── Page header (File Explorer only) ──────────────────────────────────
     st.markdown(
         f"""<div class="tsf-header">
             <span style="font-size:22px">🗂️</span>
@@ -235,33 +365,6 @@ def render_tsf_explorer(state: IndexState):
         </div>""",
         unsafe_allow_html=True,
     )
-
-    mode = st.radio("TSF workspace", ["File Explorer", "Smart Search", "Health Check", "Log Analyzer", "Evidence Search", "Health Report", "TAC Evidence"], horizontal=True, key="tsf_health_mode")
-    if mode == "Log Analyzer":
-        from views.readable_logs import render
-        render(state)
-        return
-    if mode in ("Evidence Search", "Health Report", "TAC Evidence"):
-        from views.tsf_review import render
-        render(state, "Log Analyzer" if mode == "Evidence Search" else mode)
-        return
-    if mode == "Smart Search":
-        from views.tsf_smart_search import render_smart_search
-        render_smart_search(state)
-        return
-    if mode == "Health Check":
-        from views.tsf_health import render_health
-        render_health(state)
-        return
-
-    # ── Content-index progress banner ─────────────────────────────────────
-    if not state.content_ready:
-        pct = int(state.content_progress * 100)
-        st.markdown(
-            f'<div class="tsf-index-banner">⏳ Content indexing in progress… {pct}% — '
-            f"content search will be available shortly.</div>",
-            unsafe_allow_html=True,
-        )
 
     # ── Search bar ────────────────────────────────────────────────────────
     _render_search_bar(state, p)
@@ -277,7 +380,7 @@ def render_tsf_explorer(state: IndexState):
         if st.session_state.tsf_search_q:
             _render_search_results(state, p)
         else:
-            _render_file_viewer(p)
+            _render_file_viewer(state, p)
 
 
 # ── Search bar ────────────────────────────────────────────────────────────────
@@ -285,7 +388,7 @@ def render_tsf_explorer(state: IndexState):
 
 def _render_search_bar(state: IndexState, p: dict):
     with st.container():
-        col_mode, col_input, col_btn, col_clear = st.columns([2, 6, 1, 1])
+        col_mode, col_form, col_clear = st.columns([2, 7, 1], gap="small")
 
         with col_mode:
             mode = st.selectbox(
@@ -298,22 +401,24 @@ def _render_search_bar(state: IndexState, p: dict):
             st.session_state.tsf_search_mode = mode
 
         placeholder = (
-            "Search files by filename…"
+            "Search files by filename… (press Enter)"
             if mode == "filename"
-            else "Search file contents (IP, keyword, date…)"
+            else "Search file contents (IP, keyword, date…) (press Enter)"
         )
 
-        with col_input:
-            query = st.text_input(
-                "Search",
-                value=st.session_state.tsf_search_q,
-                placeholder=placeholder,
-                key="tsf_search_input",
-                label_visibility="collapsed",
-            )
-
-        with col_btn:
-            run = st.button("🔍", key="tsf_search_btn", help="Run search")
+        with col_form:
+            with st.form("tsf_search_form", border=False):
+                f_input, f_btn = st.columns([7, 1], gap="small")
+                with f_input:
+                    query = st.text_input(
+                        "Search",
+                        value=st.session_state.tsf_search_q,
+                        placeholder=placeholder,
+                        key="tsf_search_input",
+                        label_visibility="collapsed",
+                    )
+                with f_btn:
+                    run = st.form_submit_button("🔍", help="Run search")
 
         with col_clear:
             if st.button("✕", key="tsf_search_clear", help="Clear search"):
@@ -333,9 +438,6 @@ def _run_search(state: IndexState, query: str):
             st.session_state.tsf_fn_results = search_filenames(state, query)
         st.session_state.tsf_ct_results = []
     else:
-        if not state.content_ready and not state._content_lines:
-            st.warning("⏳ Content indexing hasn't started yet. Please wait a moment.")
-            return
         with st.spinner("Searching file contents…"):
             st.session_state.tsf_ct_results = search_content(
                 state, query, max_results=500
@@ -348,49 +450,60 @@ def _run_search(state: IndexState, query: str):
 
 
 def _render_tree_panel(state: IndexState, session_root: Path, p: dict):
-    st.markdown(
-        f'<div style="font-size:12px;font-weight:700;color:{p["dim"]};'
-        f'text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">'
-        f"📁 Directory Tree</div>",
-        unsafe_allow_html=True,
-    )
+    hdr_col, act_col = st.columns([2, 1], gap="small")
+    with hdr_col:
+        st.markdown(
+            f'<div style="font-size:12px;font-weight:700;color:{p["dim"]};'
+            f'text-transform:uppercase;letter-spacing:.5px;padding-top:6px">'
+            f"📁 Directory Tree</div>",
+            unsafe_allow_html=True,
+        )
+    with act_col:
+        if st.session_state.tsf_open_dirs:
+            if st.button("Collapse", key="tsf_collapse_all", help="Collapse all folders", width="stretch"):
+                st.session_state.tsf_open_dirs = set()
+                st.rerun()
 
-    with st.container(height=520, border=False):
-        _render_dir_node(state, dir_path="", depth=0, p=p)
+    dir_counts = _compute_dir_counts(state)
+    with st.container(key="tsf_tree_root"):
+        with st.container(height=520, border=False):
+            _render_dir_node(state, dir_path="", depth=0, p=p, dir_counts=dir_counts)
 
 
-def _render_dir_node(state: IndexState, dir_path: str, depth: int, p: dict):
+def _render_dir_node(
+    state: IndexState,
+    dir_path: str,
+    depth: int,
+    p: dict,
+    dir_counts: dict[str, int] | None = None,
+):
     """Recursively render directory nodes."""
     subdirs, files = list_dir(state, dir_path)
-
-    indent_px = depth * 16
 
     for subdir in subdirs:
         dir_name = subdir.rsplit("/", 1)[-1] if "/" in subdir else subdir
         is_open = subdir in st.session_state.tsf_open_dirs
+        arrow = "▾" if is_open else "▸"
         icon = "📂" if is_open else "📁"
+        count = (dir_counts or {}).get(subdir, 0)
+        dir_label = f"{arrow} {icon} {dir_name} ({count})" if count else f"{arrow} {icon} {dir_name}"
 
-        col_btn, col_label = st.columns([1, 8], gap="small")
-        with col_btn:
-            st.markdown(
-                f'<div style="padding-left:{indent_px}px"></div>',
-                unsafe_allow_html=True,
-            )
-        with col_label:
-            if st.button(
-                f"{icon} {dir_name}",
-                key=f"dir_{subdir}",
-                width="stretch",
-                help=subdir,
-            ):
-                if is_open:
-                    st.session_state.tsf_open_dirs.discard(subdir)
-                else:
-                    st.session_state.tsf_open_dirs.add(subdir)
-                st.rerun()
+        if st.button(
+            dir_label,
+            key=f"dir_{subdir}",
+            width="stretch",
+            help=subdir,
+        ):
+            if is_open:
+                st.session_state.tsf_open_dirs.discard(subdir)
+            else:
+                st.session_state.tsf_open_dirs.add(subdir)
+            st.rerun()
 
         if is_open:
-            _render_dir_node(state, dir_path=subdir, depth=depth + 1, p=p)
+            sub_id = hashlib.md5(subdir.encode("utf-8")).hexdigest()[:10]
+            with st.container(key=f"tsf_sub_{sub_id}"):
+                _render_dir_node(state, dir_path=subdir, depth=depth + 1, p=p, dir_counts=dir_counts)
 
     for entry in files:
         ext = Path(entry.name).suffix.lower()
@@ -400,18 +513,16 @@ def _render_dir_node(state: IndexState, dir_path: str, depth: int, p: dict):
         label = f"{icon} {entry.name}"
         key = f"file_{entry.rel_path}"
 
-        col_pad, col_file = st.columns([1, 8], gap="small")
-        with col_pad:
-            st.markdown(
-                f'<div style="padding-left:{indent_px + 16}px"></div>',
-                unsafe_allow_html=True,
-            )
-        with col_file:
-            btn_style = (
-                f"background:{p['selected']}; color:{p['accent2']}; font-weight:600;"
-                if is_selected
-                else ""
-            )
+        if is_selected:
+            with st.container(key="tsf_selected_file"):
+                if st.button(
+                    label,
+                    key=key,
+                    width="stretch",
+                    help=f"{entry.rel_path} ({human_size(entry.size_bytes)})",
+                ):
+                    _open_file(entry.abs_path, entry.rel_path, jump_line=0)
+        else:
             if st.button(
                 label,
                 key=key,
@@ -423,7 +534,10 @@ def _render_dir_node(state: IndexState, dir_path: str, depth: int, p: dict):
 
 def _open_file(abs_path: Path, rel_path: str, jump_line: int = 0):
     """Load a file for preview and switch the viewer to it."""
-    result = preview_file(abs_path)
+    result = preview_file(
+        abs_path,
+        lines_per_page=st.session_state.get("tsf_lines_per_page", 500),
+    )
     st.session_state.tsf_open_file = rel_path
     st.session_state.tsf_preview = result
     st.session_state.tsf_jump_line = jump_line
@@ -434,13 +548,36 @@ def _open_file(abs_path: Path, rel_path: str, jump_line: int = 0):
         st.session_state.tsf_page = 0
     # Clear search so viewer panel is shown
     st.session_state.tsf_search_q = ""
+    st.session_state.tsf_in_file_q = ""
+    st.session_state.tsf_in_file_matches = []
+    st.session_state._tsf_sync_controls = True
     st.rerun()
+
+
+def _sync_viewer_controls(preview) -> None:
+    """Keep Go-to-line input and page slider aligned with tsf_page / tsf_jump_line."""
+    max_ln = max(1, preview.total_lines)
+    max_pg = max(1, preview.total_pages)
+    page_idx = max(0, min(max_pg - 1, st.session_state.tsf_page))
+    st.session_state.tsf_page = page_idx
+    default_ln = min(
+        max_ln,
+        max(1, st.session_state.tsf_jump_line or (page_idx * max(1, preview.lines_per_page) + 1)),
+    )
+    if st.session_state.pop("_tsf_sync_controls", False):
+        st.session_state["tsf_goto_input"] = default_ln
+        st.session_state["tsf_page_slider"] = page_idx + 1
+    else:
+        cur_goto = st.session_state.get("tsf_goto_input", default_ln)
+        st.session_state["tsf_goto_input"] = max(1, min(max_ln, int(cur_goto)))
+        cur_slider = st.session_state.get("tsf_page_slider", page_idx + 1)
+        st.session_state["tsf_page_slider"] = max(1, min(max_pg, int(cur_slider)))
 
 
 # ── File viewer panel ─────────────────────────────────────────────────────────
 
 
-def _render_file_viewer(p: dict):
+def _render_file_viewer(state: IndexState, p: dict):
     open_file = st.session_state.tsf_open_file
     preview = st.session_state.tsf_preview
 
@@ -455,15 +592,15 @@ def _render_file_viewer(p: dict):
         return
 
     file_name = Path(open_file).name
-    p_obj = Path(open_file)
+    breadcrumb = " / ".join(open_file.split("/"))
 
     # ── Viewer header ─────────────────────────────────────────────────────
-    col_name, col_meta = st.columns([3, 2])
+    col_name, col_meta, col_dl = st.columns([3, 2, 1], gap="small")
     with col_name:
         st.markdown(
             f'<div style="font-weight:700;font-size:14px;color:{p["text"]}">'
             f"📄 {html.escape(file_name)}</div>"
-            f'<div style="font-size:11px;color:{p["dim"]}">{html.escape(open_file)}</div>',
+            f'<div style="font-size:11px;color:{p["dim"]}">{html.escape(breadcrumb)}</div>',
             unsafe_allow_html=True,
         )
     with col_meta:
@@ -478,6 +615,22 @@ def _render_file_viewer(p: dict):
                 f"</div>",
                 unsafe_allow_html=True,
             )
+    with col_dl:
+        entry = state.file_index.get(open_file)
+        if entry is not None and entry.size_bytes <= 25 * 1024 * 1024:
+            try:
+                raw_bytes = entry.abs_path.read_bytes()
+                st.download_button(
+                    "⬇ Raw",
+                    data=raw_bytes,
+                    file_name=file_name,
+                    mime="application/octet-stream",
+                    key=f"tsf_dl_{open_file}",
+                    help=f"Download {file_name}",
+                    width="stretch",
+                )
+            except OSError:
+                pass
 
     st.markdown("<br>", unsafe_allow_html=True)
 
@@ -490,50 +643,173 @@ def _render_file_viewer(p: dict):
         )
         return
 
+    _sync_viewer_controls(preview)
+
+    # ── Viewer controls: Find in file / Go to line / Page size ────────────
+    ctrl_find, ctrl_goto, ctrl_lpp = st.columns([4, 2, 2], gap="small")
+    with ctrl_find:
+        with st.form("tsf_in_file_form", border=False):
+            ff_in, ff_btn = st.columns([5, 1], gap="small")
+            with ff_in:
+                in_file_q = st.text_input(
+                    "Find in file",
+                    value=st.session_state.tsf_in_file_q,
+                    placeholder="Find in this file… (Enter)",
+                    key="tsf_in_file_input",
+                    label_visibility="collapsed",
+                )
+            with ff_btn:
+                find_run = st.form_submit_button("🔍", help="Find in full file")
+        if find_run:
+            q_clean = in_file_q.strip()
+            st.session_state.tsf_in_file_q = q_clean
+            if q_clean:
+                matches = search_in_file(preview, q_clean, max_matches=200)
+                st.session_state.tsf_in_file_matches = matches
+                if matches:
+                    first_ln = matches[0][0]
+                    st.session_state.tsf_jump_line = first_ln
+                    st.session_state.tsf_page = page_containing_line(preview, first_ln)
+                    st.session_state._tsf_sync_controls = True
+            else:
+                st.session_state.tsf_in_file_matches = []
+            st.rerun()
+
+    with ctrl_goto:
+        with st.form("tsf_goto_form", border=False):
+            gt_in, gt_btn = st.columns([3, 2], gap="small")
+            max_ln = max(1, preview.total_lines)
+            with gt_in:
+                goto_ln = st.number_input(
+                    "Line",
+                    min_value=1,
+                    max_value=max_ln,
+                    step=1,
+                    key="tsf_goto_input",
+                    label_visibility="collapsed",
+                )
+            with gt_btn:
+                goto_run = st.form_submit_button("Go", help="Jump to line number")
+        if goto_run:
+            st.session_state.tsf_jump_line = int(goto_ln)
+            st.session_state.tsf_page = page_containing_line(preview, int(goto_ln))
+            st.session_state._tsf_sync_controls = True
+            st.rerun()
+
+    with ctrl_lpp:
+        lpp_opts = [500, 1000, 2000]
+        cur_lpp = st.session_state.get("tsf_lines_per_page", 500)
+        if cur_lpp not in lpp_opts:
+            cur_lpp = 500
+        new_lpp = st.selectbox(
+            "Lines per page",
+            lpp_opts,
+            index=lpp_opts.index(cur_lpp),
+            format_func=lambda n: f"{n:,} lines/pg",
+            key="tsf_lpp_select",
+            label_visibility="collapsed",
+        )
+        if new_lpp != cur_lpp and preview.file_path is not None:
+            cur_top_ln = st.session_state.tsf_page * max(1, preview.lines_per_page) + 1
+            st.session_state.tsf_lines_per_page = new_lpp
+            new_prev = preview_file(preview.file_path, lines_per_page=new_lpp)
+            st.session_state.tsf_preview = new_prev
+            st.session_state.tsf_page = page_containing_line(new_prev, cur_top_ln)
+            st.session_state._tsf_sync_controls = True
+            st.rerun()
+
+    # ── In-file match bar ─────────────────────────────────────────────────
+    active_in_q = st.session_state.tsf_in_file_q
+    in_matches = st.session_state.tsf_in_file_matches
+    if active_in_q:
+        if in_matches:
+            mc1, mc2, mc3 = st.columns([4, 1, 1], gap="small")
+            with mc1:
+                m_idx = st.selectbox(
+                    "File matches",
+                    range(len(in_matches)),
+                    format_func=lambda i: f"Line {in_matches[i][0]:,}: {in_matches[i][1][:90]}",
+                    key="tsf_in_file_match_sel",
+                    label_visibility="collapsed",
+                )
+            with mc2:
+                if st.button("Jump", key="tsf_in_file_jump", width="stretch"):
+                    target_ln = in_matches[m_idx][0]
+                    st.session_state.tsf_jump_line = target_ln
+                    st.session_state.tsf_page = page_containing_line(preview, target_ln)
+                    st.session_state._tsf_sync_controls = True
+                    st.rerun()
+            with mc3:
+                if st.button("Clear", key="tsf_in_file_clear", width="stretch"):
+                    st.session_state.tsf_in_file_q = ""
+                    st.session_state.tsf_in_file_matches = []
+                    st.rerun()
+            st.caption(
+                f"{len(in_matches)}{'+' if len(in_matches) >= 200 else ''} match(es) for `{active_in_q}` across full file"
+            )
+        else:
+            nc1, nc2 = st.columns([5, 1], gap="small")
+            with nc1:
+                st.caption(f"No matches for `{active_in_q}` in this file.")
+            with nc2:
+                if st.button("Clear", key="tsf_in_file_clear_empty", width="stretch"):
+                    st.session_state.tsf_in_file_q = ""
+                    st.session_state.tsf_in_file_matches = []
+                    st.rerun()
+
     # ── Pagination controls ───────────────────────────────────────────────
     if preview.total_pages > 1:
         pcol1, pcol2, pcol3, pcol4, pcol5 = st.columns([1, 1, 3, 1, 1])
         with pcol1:
             if st.button("⏮", key="tsf_page_first", help="First page"):
                 st.session_state.tsf_page = 0
+                st.session_state.tsf_jump_line = 0
+                st.session_state._tsf_sync_controls = True
                 st.rerun()
         with pcol2:
             if st.button("◀", key="tsf_page_prev", help="Previous page"):
                 st.session_state.tsf_page = max(0, st.session_state.tsf_page - 1)
+                st.session_state.tsf_jump_line = 0
+                st.session_state._tsf_sync_controls = True
                 st.rerun()
         with pcol3:
             new_page = st.slider(
                 "Page",
                 min_value=1,
                 max_value=preview.total_pages,
-                value=st.session_state.tsf_page + 1,
                 key="tsf_page_slider",
                 label_visibility="collapsed",
             )
             if new_page - 1 != st.session_state.tsf_page:
                 st.session_state.tsf_page = new_page - 1
+                st.session_state.tsf_jump_line = 0
+                st.session_state._tsf_sync_controls = True
                 st.rerun()
         with pcol4:
             if st.button("▶", key="tsf_page_next", help="Next page"):
                 st.session_state.tsf_page = min(
                     preview.total_pages - 1, st.session_state.tsf_page + 1
                 )
+                st.session_state.tsf_jump_line = 0
+                st.session_state._tsf_sync_controls = True
                 st.rerun()
         with pcol5:
-            if st.button("⏭", key="tsf_page_last", help="Last page"):
+            if st.button("⏭", key="tsf_page_last", help="Last page (Tail)"):
                 st.session_state.tsf_page = preview.total_pages - 1
+                st.session_state.tsf_jump_line = 0
+                st.session_state._tsf_sync_controls = True
                 st.rerun()
 
     # ── Render code block ─────────────────────────────────────────────────
     page_idx = min(st.session_state.tsf_page, preview.total_pages - 1)
-    page_lines = preview.pages[page_idx] if preview.pages else []
+    page_lines = read_page(preview, page_idx)
     jump_line = st.session_state.tsf_jump_line
 
     lines_html = []
     for ln, text in page_lines:
         is_jump = jump_line > 0 and ln == jump_line
         hl_class = " hl" if is_jump else ""
-        safe_text = html.escape(text)
+        safe_text = _highlight(text, active_in_q) if active_in_q else html.escape(text)
         lines_html.append(
             f'<div class="tsf-line" id="tsf-ln-{ln}">'
             f'<span class="tsf-ln">{ln}</span>'
@@ -588,10 +864,6 @@ def _render_search_results(state: IndexState, p: dict):
             _render_filename_result(entry, q, state, p)
 
     else:  # content
-        if not state.content_ready and not state._content_lines:
-            st.info("⏳ Content indexing is still in progress. Try again in a moment.")
-            return
-
         n = len(ct_results)
         limited = n >= 500
         st.markdown(

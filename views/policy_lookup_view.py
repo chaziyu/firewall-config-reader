@@ -155,6 +155,12 @@ def render_policy_lookup(fg):
 
     iface_opts = ["any"] + iface_names
 
+    _render_lookup_fragment(fg, iface_opts, addr_map, policies)
+    _all_policies_expander(policies)
+
+
+@st.fragment
+def _render_lookup_fragment(fg, iface_opts: list, addr_map: dict, policies: list):
     # ── Parameter form ─────────────────────────────────────────────────────
     st.markdown(
         '<div style="background:var(--fw-surface);border:1px solid var(--fw-border);'
@@ -274,9 +280,6 @@ def render_policy_lookup(fg):
             proto_num = st.slider("Protocol Number (0–255)", 0, 255, 0, key="lu_pnum")
 
     st.markdown("</div>", unsafe_allow_html=True)
-
-    # ── Always show full policy list ───────────────────────────────────────
-    _all_policies_expander(policies)
 
     run = st.button("🔎 Run Lookup", key="lu_run", type="primary")
     if not run:
@@ -409,7 +412,12 @@ def render_policy_lookup(fg):
         )
 
         st.markdown("**Complete policy detail:**")
-        st_table([match], key="lu_match", export_filename="policy_match.csv")
+        st_table(
+            [match],
+            key="lu_match",
+            export_filename="policy_match.csv",
+            use_fragment=False,
+        )
 
     else:
         # ── Implicit Deny ──────────────────────────────────────────────────

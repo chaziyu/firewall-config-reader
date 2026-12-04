@@ -21,18 +21,23 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-PA_SECTIONS = ["Dashboard", "Policies", "Objects", "Network", "Device"]
-FG_SECTIONS = [
-    "Summary",
+UNIFIED_SECTIONS = [
+    "Overview",
     "Interfaces",
     "Network",
-    "Policy & Objects",
-    "Security",
-    "VPN",
-    "User & Auth",
-    "WiFi & Switch",
-    "System",
-    "Log & Report",
+    "Policies",
+    "Objects & Security",
+    "VPN & Remote Access",
+    "Users & Auth",
+    "System & Logging",
+]
+
+TSF_SECTIONS = [
+    "File Explorer",
+    "Smart Search",
+    "Health Check",
+    "Log Analyzer",
+    "Evidence & TAC Bundle",
 ]
 
 
@@ -78,8 +83,8 @@ def require_auth():
 
 
 # ── CSS injection ─────────────────────────────────────────────────────────────
-def inject_css():
-    mode = get_theme_mode()
+@st.cache_data(show_spinner=False)
+def _build_app_css(mode: str) -> str:
     pal = get_palette(mode)
 
     bg = pal["bg"]
@@ -99,9 +104,9 @@ def inject_css():
     hover = pal["hover"]
     selected = pal["selected"]
     code_bg = pal["code_bg"]
+    sidebar_toggle_color = "#ffffff" if mode == "dark" else "#000000"
 
-    st.markdown(
-        f"""
+    return f"""
     <style>
     :root {{
         --fw-bg: {bg};
@@ -170,10 +175,13 @@ def inject_css():
     [data-testid="stSidebar"] {{
         background: {sidebar_bg} !important;
         border-right: 1px solid {border} !important;
+        height: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
     }}
     [data-testid="stSidebar"][aria-expanded="true"] {{
-        min-width: 248px !important;
-        max-width: 268px !important;
+        min-width: 264px !important;
+        max-width: 284px !important;
     }}
     [data-testid="stSidebar"][aria-expanded="false"] {{
         min-width: 0 !important;
@@ -191,31 +199,81 @@ def inject_css():
         margin: 0 !important;
         background: transparent !important;
     }}
+    [data-testid="stSidebarHeader"] button,
+    [data-testid="stSidebarCollapseButton"],
+    [data-testid="stSidebarCollapseButton"] button,
+    [data-testid="stExpandSidebarButton"],
+    [data-testid="stExpandSidebarButton"] button,
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="stSidebarCollapsedControl"] button {{
+        color: {sidebar_toggle_color} !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+    }}
+    [data-testid="stSidebarHeader"] button span,
+    [data-testid="stSidebarCollapseButton"] span,
+    [data-testid="stExpandSidebarButton"] span,
+    [data-testid="stSidebarCollapsedControl"] span {{
+        color: {sidebar_toggle_color} !important;
+    }}
+    [data-testid="stSidebarHeader"] button svg,
+    [data-testid="stSidebarCollapseButton"] svg,
+    [data-testid="stExpandSidebarButton"] svg,
+    [data-testid="stSidebarCollapsedControl"] svg {{
+        color: {sidebar_toggle_color} !important;
+        fill: {sidebar_toggle_color} !important;
+    }}
+    [data-testid="stSidebarHeader"] button:hover,
+    [data-testid="stSidebarCollapseButton"] button:hover,
+    button[data-testid="stExpandSidebarButton"]:hover,
+    [data-testid="stExpandSidebarButton"] button:hover,
+    [data-testid="stSidebarCollapsedControl"] button:hover {{
+        background: {hover} !important;
+        color: {sidebar_toggle_color} !important;
+    }}
     [data-testid="stSidebar"] [data-testid="stSidebarContent"] {{
         position: relative !important;
-        padding: 0.5rem 0.85rem 1rem !important;
+        box-sizing: border-box !important;
+        padding: 0.5rem 0.75rem 0.75rem !important;
         display: flex !important;
         flex-direction: column !important;
+        flex: 1 1 auto !important;
         height: 100% !important;
+        min-height: 0 !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        scrollbar-gutter: auto !important;
     }}
     [data-testid="stSidebarUserContent"] {{
-        flex: 1 1 auto !important;
+        flex: 1 0 auto !important;
         display: flex !important;
         flex-direction: column !important;
+        padding: 0 !important;
     }}
     [data-testid="stSidebarUserContent"] > div,
+    [data-testid="stSidebarUserContent"] > [data-testid="stVerticalBlock"],
     [data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] {{
-        flex: 1 1 auto !important;
+        flex: 1 0 auto !important;
         display: flex !important;
         flex-direction: column !important;
+        gap: 0.45rem !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"],
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {{
+        margin-bottom: 0 !important;
     }}
     .st-key-sidebar_footer {{
+        flex: 0 0 auto !important;
         margin-top: auto !important;
-        padding-top: 10px !important;
+        padding-top: 8px !important;
         border-top: 1px solid {border} !important;
     }}
+    .st-key-sidebar_footer [data-testid="stVerticalBlock"] {{
+        flex: 0 0 auto !important;
+        gap: 0.45rem !important;
+    }}
     [data-testid="stSidebar"] hr {{
-        margin: 0.55rem 0 !important;
+        margin: 0.35rem 0 !important;
         border-color: {border} !important;
     }}
     [data-testid="stSidebar"] .stButton button {{
@@ -232,8 +290,8 @@ def inject_css():
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 4px 32px 10px 2px;
-        margin-bottom: 6px;
+        padding: 2px 32px 12px 2px;
+        margin-bottom: 10px;
         border-bottom: 1px solid {border};
     }}
     .product-mark {{
@@ -255,7 +313,7 @@ def inject_css():
         color: {accent};
     }}
     .fw-brand-title {{
-        font-size: 13px;
+        font-size: 14.5px;
         font-weight: 700;
         color: {text};
         letter-spacing: -0.25px;
@@ -263,11 +321,11 @@ def inject_css():
         white-space: nowrap;
     }}
     .fw-brand-sub {{
-        font-size: 10px;
+        font-size: 10.5px;
         color: {text_muted};
         letter-spacing: 0.9px;
         text-transform: uppercase;
-        margin-top: 1px;
+        margin-top: 2px;
     }}
 
     .fw-sidebar-label {{
@@ -276,7 +334,7 @@ def inject_css():
         letter-spacing: 1px;
         text-transform: uppercase;
         color: {text_muted};
-        margin: 8px 2px 4px;
+        margin: 4px 2px 2px;
     }}
 
     .fw-loaded-card {{
@@ -284,17 +342,26 @@ def inject_css():
         border: 1px solid {border};
         border-left: 3px solid {accent};
         border-radius: 8px;
-        padding: 7px 10px;
-        margin: 6px 0;
+        padding: 6px 10px;
+        margin: 2px 0;
     }}
     .fw-loaded-vendor {{
+        display: flex;
+        align-items: center;
+        gap: 6px;
         font-size: 10.5px;
         font-weight: 700;
         color: {accent_soft};
         text-transform: uppercase;
         letter-spacing: 0.6px;
         line-height: 1.2;
-        margin-bottom: 2px;
+        margin-bottom: 3px;
+    }}
+    .fw-loaded-vendor img {{
+        width: 14px;
+        height: 14px;
+        object-fit: contain;
+        flex-shrink: 0;
     }}
     .fw-loaded-file {{
         font-size: 12.5px;
@@ -304,6 +371,18 @@ def inject_css():
         overflow: hidden;
         text-overflow: ellipsis;
         line-height: 1.3;
+    }}
+
+    /* ── Main-area Radio widgets ─────────────────────── */
+    [data-testid="stRadio"] > label,
+    [data-testid="stRadio"] > label p,
+    [data-testid="stRadio"] [data-testid="stWidgetLabel"] p {{
+        color: {text_muted} !important;
+    }}
+    [data-testid="stRadio"] [role="radiogroup"] label,
+    [data-testid="stRadio"] [role="radiogroup"] label p,
+    [data-testid="stRadio"] [role="radiogroup"] label span {{
+        color: {text} !important;
     }}
 
     /* ── Sidebar Vertical Navigation (st.radio) ──────── */
@@ -329,7 +408,7 @@ def inject_css():
         box-sizing: border-box !important;
         display: flex !important;
         align-items: center !important;
-        padding: 6px 10px !important;
+        padding: 5px 10px !important;
         border-radius: 8px !important;
         border: 1px solid transparent !important;
         border-left: 3px solid transparent !important;
@@ -366,67 +445,45 @@ def inject_css():
         font-weight: 600 !important;
     }}
 
-    /* ── Main-pane lazy tab radio strip ──────────────── */
-    [data-testid="stMain"] [data-testid="stRadio"] > div {{
-        width: 100% !important;
-    }}
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] {{
-        display: flex !important;
-        flex-wrap: nowrap !important;
-        overflow-x: auto !important;
-        overflow-y: visible !important;
-        gap: 4px !important;
+    /* ── Segmented control (lazy_tabs subsections) ───── */
+    [data-testid="stButtonGroup"] [data-baseweb="button-group"] {{
         background: transparent !important;
-        border: none !important;
-        border-bottom: 1px solid {border} !important;
-        border-radius: 0 !important;
-        padding: 0 !important;
-        width: 100% !important;
-        scrollbar-width: thin;
-        margin-bottom: 0.35rem !important;
+        border-color: {border} !important;
     }}
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"]::-webkit-scrollbar {{
-        height: 3px;
+    [data-testid="stButtonGroup"] button {{
+        background: {surface} !important;
+        border: 1px solid {border} !important;
+        color: {text_muted} !important;
+        transition: background 0.14s, color 0.14s, border-color 0.14s !important;
     }}
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"]::-webkit-scrollbar-thumb {{
-        background: {border};
-        border-radius: 2px;
-    }}
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label {{
-        white-space: nowrap !important;
-        flex-shrink: 0 !important;
-        padding: 6px 12px !important;
-        border: 1px solid transparent !important;
-        border-bottom: 2px solid transparent !important;
-        border-radius: 6px 6px 0 0 !important;
-        background: transparent !important;
-        cursor: pointer;
-        margin: 0 !important;
-        transition: color 0.14s, background 0.14s !important;
-    }}
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label > div:first-child {{
-        display: none !important;
-    }}
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label p,
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label span {{
+    [data-testid="stButtonGroup"] button p,
+    [data-testid="stButtonGroup"] button span {{
         color: {text_muted} !important;
         font-size: 13px !important;
         font-weight: 500 !important;
     }}
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:hover {{
+    [data-testid="stButtonGroup"] button:hover {{
         background: {hover} !important;
-    }}
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:hover p,
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:hover span {{
+        border-color: {accent}88 !important;
         color: {text} !important;
     }}
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) {{
-        background: {surface_alt} !important;
-        border-color: {border} {border} transparent !important;
-        border-bottom: 2px solid {accent} !important;
+    [data-testid="stButtonGroup"] button:hover p,
+    [data-testid="stButtonGroup"] button:hover span {{
+        color: {text} !important;
     }}
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) p,
-    [data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) span {{
+    [data-testid="stButtonGroup"] button[aria-checked="true"],
+    [data-testid="stButtonGroup"] button[data-testid="stBaseButton-segmented_controlActive"],
+    [data-testid="stButtonGroup"] button[kind="segmented_controlActive"] {{
+        background: {selected} !important;
+        border-color: {accent} !important;
+        color: {text} !important;
+    }}
+    [data-testid="stButtonGroup"] button[aria-checked="true"] p,
+    [data-testid="stButtonGroup"] button[aria-checked="true"] span,
+    [data-testid="stButtonGroup"] button[data-testid="stBaseButton-segmented_controlActive"] p,
+    [data-testid="stButtonGroup"] button[data-testid="stBaseButton-segmented_controlActive"] span,
+    [data-testid="stButtonGroup"] button[kind="segmented_controlActive"] p,
+    [data-testid="stButtonGroup"] button[kind="segmented_controlActive"] span {{
         color: {text} !important;
         font-weight: 600 !important;
     }}
@@ -462,7 +519,7 @@ def inject_css():
         display: flex;
         align-items: baseline;
         gap: 10px;
-        margin: 14px 0 8px;
+        margin: 8px 0 6px;
         padding-left: 10px;
         border-left: 3px solid {accent};
     }}
@@ -648,7 +705,7 @@ def inject_css():
     }}
     .dataframe thead tr th {{
         background: {surface_alt} !important;
-        color: {text_muted} !important;
+        color: {text} !important;
         font-size: 12px !important;
         font-weight: 600 !important;
         text-transform: uppercase !important;
@@ -667,6 +724,32 @@ def inject_css():
     }}
     .dataframe tbody tr:last-child td {{
         border-bottom: none !important;
+    }}
+
+    /* ── Inline code & code blocks ───────────────────── */
+    [data-testid="stMarkdownContainer"] code,
+    [data-testid="stHeadingWithActionElements"] code {{
+        background: {code_bg} !important;
+        color: {accent_soft} !important;
+        border: 1px solid {border} !important;
+        border-radius: 6px !important;
+        padding: 1px 6px !important;
+        font-size: 0.88em !important;
+    }}
+    [data-testid="stCode"],
+    [data-testid="stCode"] pre,
+    [data-testid="stMarkdownContainer"] pre {{
+        background: {code_bg} !important;
+        color: {text} !important;
+        border: 1px solid {border} !important;
+        border-radius: 8px !important;
+    }}
+    [data-testid="stCode"] code,
+    [data-testid="stMarkdownContainer"] pre code {{
+        background: transparent !important;
+        color: {text} !important;
+        border: none !important;
+        padding: 0 !important;
     }}
 
     /* ── Tabs (compact single/secondary level) ───────── */
@@ -782,33 +865,84 @@ def inject_css():
         border-radius: 8px !important;
         font-size: 13px !important;
     }}
+    .stTextInput > div > div > input::placeholder {{
+        color: {text_muted} !important;
+        opacity: 0.85 !important;
+    }}
+    [data-baseweb="popover"],
+    [data-baseweb="popover"] > div,
+    [data-testid="stSelectboxVirtualDropdown"],
     [data-baseweb="popover"] [data-baseweb="menu"],
     [data-baseweb="popover"] [role="listbox"] {{
+        background-color: {surface} !important;
         background: {surface} !important;
-        border: 1px solid {border} !important;
+        border-color: {border} !important;
         color: {text} !important;
     }}
-    [data-baseweb="popover"] [role="option"] {{
-        background: transparent !important;
+    [data-baseweb="popover"] [data-baseweb="menu"],
+    [data-baseweb="popover"] [role="listbox"] {{
+        border: 1px solid {border} !important;
+    }}
+    [data-baseweb="popover"] [role="option"],
+    [data-testid="stSelectboxVirtualDropdown"] [role="option"] {{
+        background-color: {surface} !important;
         color: {text} !important;
     }}
     [data-baseweb="popover"] [role="option"]:hover,
-    [data-baseweb="popover"] [aria-selected="true"] {{
-        background: {hover} !important;
+    [data-baseweb="popover"] [aria-selected="true"],
+    [data-testid="stSelectboxVirtualDropdown"] [role="option"]:hover,
+    [data-testid="stSelectboxVirtualDropdown"] [aria-selected="true"] {{
+        background-color: {hover} !important;
         color: {text} !important;
+    }}
+    [data-baseweb="tooltip"] > div,
+    [data-testid="stTooltipContent"] {{
+        background-color: {surface_alt} !important;
+        color: {text} !important;
+        border: 1px solid {border} !important;
     }}
 
     /* ── Info / warning boxes ────────────────────────── */
-    [data-testid="stAlert"] {{
+    [data-testid="stAlert"],
+    [data-testid="stAlert"] > div,
+    [data-testid="stAlert"] [data-testid="stAlertContainer"],
+    [data-testid="stAlert"] [role="alert"] {{
+        background: {surface_alt} !important;
+        color: {text} !important;
         border-radius: 10px !important;
-        border-left-width: 4px !important;
-        font-size: 13px !important;
+        font-size: 13.5px !important;
+    }}
+    [data-testid="stAlert"] [data-testid="stAlertContainer"],
+    [data-testid="stAlert"] [role="alert"] {{
+        border: 1px solid {border} !important;
+        border-left: 4px solid {info} !important;
+        padding: 10px 14px !important;
+    }}
+    [data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]) [data-testid="stAlertContainer"],
+    [data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]) [role="alert"] {{
+        border-left-color: {warning} !important;
+    }}
+    [data-testid="stAlert"]:has([data-testid="stAlertContentError"]) [data-testid="stAlertContainer"],
+    [data-testid="stAlert"]:has([data-testid="stAlertContentError"]) [role="alert"] {{
+        border-left-color: {danger} !important;
+    }}
+    [data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]) [data-testid="stAlertContainer"],
+    [data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]) [role="alert"] {{
+        border-left-color: {success} !important;
+    }}
+    [data-testid="stAlert"] p,
+    [data-testid="stAlert"] span,
+    [data-testid="stAlert"] div,
+    [data-testid="stAlert"] li {{
+        color: {text} !important;
+        font-weight: 500 !important;
     }}
 
     /* ── Caption / small text ────────────────────────── */
     [data-testid="stCaptionContainer"] {{
         color: {text_muted} !important;
         font-size: 12px !important;
+        margin-bottom: 0 !important;
     }}
 
     /* ── Progress bar ────────────────────────────────── */
@@ -834,7 +968,7 @@ def inject_css():
     }}
 
     /* ── Horizontal rule ─────────────────────────────── */
-    hr {{ border-color: {border} !important; }}
+    hr {{ border-color: {border} !important; margin: 0.75rem 0 !important; }}
 
     /* ── Metrics (single unified style) ──────────────── */
     [data-testid="stMetric"] {{
@@ -916,20 +1050,25 @@ def inject_css():
         border-top: 3px solid {accent};
         border-radius: 12px;
         padding: 16px 18px;
-        min-height: 155px;
+        min-height: 126px;
         margin-bottom: 10px;
     }}
-    .vendor-logo {{
+    .source-card-head {{
         display: flex;
         align-items: center;
+        gap: 10px;
+        margin-bottom: 8px;
+    }}
+    .vendor-logo {{
+        display: inline-flex;
+        align-items: center;
         justify-content: center;
-        width: 100%;
-        max-width: 190px;
-        height: 48px;
-        padding: 6px 10px;
-        background: #ffffff;
-        border: 1px solid #e4e1eb;
-        border-radius: 9px;
+        width: 34px;
+        height: 34px;
+        flex-shrink: 0;
+        padding: 0;
+        background: transparent;
+        border: none;
         box-sizing: border-box;
     }}
     .vendor-logo img {{
@@ -941,16 +1080,17 @@ def inject_css():
     .source-mark {{
         display: grid;
         place-items: center;
+        flex-shrink: 0;
         background: {accent}22;
         color: {accent_soft};
         border: 1px solid {accent}55;
-        border-radius: 10px;
-        width: 36px;
-        height: 36px;
-        font-size: 13px;
+        border-radius: 9px;
+        width: 34px;
+        height: 34px;
+        font-size: 12.5px;
         font-weight: 750;
     }}
-    .source-card h3 {{ font-size: 15.5px; color: {text}; margin: 10px 0 4px; }}
+    .source-card h3 {{ font-size: 15.5px; color: {text}; margin: 0; line-height: 1.25; }}
     .source-card p {{ font-size: 12.5px; color: {text_muted}; line-height: 1.45; margin: 0 0 8px; }}
     .source-format {{ font-family: monospace; font-size: 12px; color: {accent_soft}; overflow-wrap: anywhere; }}
     .source-pa {{ border-top-color: #e99b69; }}
@@ -972,9 +1112,11 @@ def inject_css():
         *, *::before, *::after {{ animation: none !important; transition: none !important; }}
     }}
     </style>
-    """,
-        unsafe_allow_html=True,
-    )
+    """
+
+
+def inject_css():
+    st.markdown(_build_app_css(get_theme_mode()), unsafe_allow_html=True)
 
 
 def _unload_active_session():
@@ -993,6 +1135,7 @@ def _unload_active_session():
         "content_hash",
         "filename",
         "vendor",
+        "active_section",
         "pa_section",
         "fg_section",
         "tsf_session_id",
@@ -1006,6 +1149,18 @@ def _unload_active_session():
         "tsf_search_mode",
         "tsf_fn_results",
         "tsf_ct_results",
+        "tsf_section",
+        "tsf_pending_section",
+        "tsf_health_mode",
+        "tsf_health_result",
+        "tsf_health_report_cache",
+        "smart_result",
+        "smart_root",
+        "review_events",
+        "review_root",
+        "readable_result",
+        "readable_root",
+        "log_report",
         "workspace_mode_select",
         "workspace_mode_radio",
     ]:
@@ -1091,7 +1246,7 @@ def render_sidebar(
             st.markdown(
                 f"""
                 <div class="fw-loaded-card">
-                    <div class="fw-loaded-vendor">{escape(vendor)}</div>
+                    <div class="fw-loaded-vendor">{_vendor_sidebar_icon(vendor)}{escape(vendor)}</div>
                     <div class="fw-loaded-file" title="{escape(str(display_name))}">{escape(str(display_name))}</div>
                 </div>
                 """,
@@ -1107,11 +1262,11 @@ def render_sidebar(
                     label_visibility="collapsed",
                 )
 
-            st.divider()
-            if st.button(btn_label, key="sidebar_unload_btn", width="stretch"):
-                _unload_active_session()
-                st.rerun()
-            _render_theme_toggle()
+            with st.container(key="sidebar_footer"):
+                if st.button(btn_label, key="sidebar_unload_btn", width="stretch"):
+                    _unload_active_session()
+                    st.rerun()
+                _render_theme_toggle()
         else:
             with st.container(key="sidebar_footer"):
                 if not vendor:
@@ -1121,18 +1276,33 @@ def render_sidebar(
     return mode, selected_section
 
 
-def vendor_card_mark(mark):
+@st.cache_data(show_spinner=False)
+def _load_vendor_logo_b64(mark: str) -> str | None:
     import base64
 
     filename = {"PA": "paloalto_logo.png", "FG": "fortigate_logo.png"}.get(mark)
-    if filename:
-        path = Path(__file__).resolve().parent / "assets" / filename
-        try:
-            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-            alt = "Palo Alto Networks" if mark == "PA" else "FortiGate"
-            return f'<div class="vendor-logo"><img src="data:image/png;base64,{encoded}" alt="{alt} logo"></div>'
-        except OSError:
-            pass
+    if not filename:
+        return None
+    path = Path(__file__).resolve().parent / "assets" / filename
+    try:
+        return base64.b64encode(path.read_bytes()).decode("ascii")
+    except OSError:
+        return None
+
+
+def _vendor_sidebar_icon(vendor: str) -> str:
+    mark = {"Palo Alto": "PA", "FortiGate": "FG"}.get(vendor, "")
+    encoded = _load_vendor_logo_b64(mark) if mark else None
+    if encoded:
+        return f'<img src="data:image/png;base64,{encoded}" alt="{escape(vendor)} logo">'
+    return ""
+
+
+def vendor_card_mark(mark):
+    encoded = _load_vendor_logo_b64(mark)
+    if encoded:
+        alt = "Palo Alto Networks" if mark == "PA" else "FortiGate"
+        return f'<div class="vendor-logo"><img src="data:image/png;base64,{encoded}" alt="{alt} logo"></div>'
     return f'<div class="source-mark">{escape(mark)}</div>'
 
 
@@ -1163,8 +1333,7 @@ def render_landing():
     ):
         with col:
             st.markdown(
-                f"""<div class="source-card source-{mark.lower()}">{vendor_card_mark(mark)}
-            <h3>{name}</h3><p>{description}</p><span class="source-format">{formats}</span></div>""",
+                f"""<div class="source-card source-{mark.lower()}"><div class="source-card-head">{vendor_card_mark(mark)}<h3>{name}</h3></div><p>{description}</p><span class="source-format">{formats}</span></div>""",
                 unsafe_allow_html=True,
             )
     # NOTE: type= is intentionally omitted. Streamlit's MIME whitelist
@@ -1185,24 +1354,6 @@ def render_landing():
         st.caption("Configuration limit: 50 MB · TSF archive limit: 500 MB. Use authorized, sanitized files.")
 
     return uploaded
-
-
-# ── Progress bar while parsing ────────────────────────────────────────────────
-def show_parse_progress(filename: str):
-    steps = [
-        "Reading file...",
-        "Parsing XML structure...",
-        "Extracting policies...",
-        "Resolving objects...",
-        "Building index...",
-        "Ready ✓",
-    ]
-    prog = st.progress(0, text=f"⚙️ Parsing `{filename}`")
-    for i, step in enumerate(steps):
-        time.sleep(0.12)
-        prog.progress((i + 1) / len(steps), text=f"⚙️ {step}")
-    time.sleep(0.1)
-    prog.empty()
 
 
 # ── Security: sanitize file content ──────────────────────────────────────────
@@ -1297,14 +1448,17 @@ def main():
     vendor = st.session_state.get("vendor") if (has_config or has_tsf) else None
 
     section_options: list[str] | None = None
-    section_key = "section_nav"
-    if has_config and not has_tsf:
-        if vendor == "Palo Alto":
-            section_options = PA_SECTIONS
-            section_key = "pa_section"
-        else:
-            section_options = FG_SECTIONS
-            section_key = "fg_section"
+    section_key = "active_section"
+    if has_tsf:
+        pending_tsf_sec = st.session_state.pop("tsf_pending_section", None)
+        if pending_tsf_sec in TSF_SECTIONS:
+            st.session_state["tsf_section"] = pending_tsf_sec
+        elif st.session_state.get("tsf_section") not in TSF_SECTIONS:
+            st.session_state["tsf_section"] = TSF_SECTIONS[0]
+        section_options = TSF_SECTIONS
+        section_key = "tsf_section"
+    elif has_config:
+        section_options = UNIFIED_SECTIONS
 
     mode, selected_section = render_sidebar(
         vendor=vendor,
@@ -1335,19 +1489,34 @@ def main():
                 if name_lower.endswith((".zip", ".tar", ".tgz", ".tar.gz")):
                     _handle_tsf_upload(content, uploaded.name)
                 else:
-                    show_parse_progress(uploaded.name)
-                    st.session_state.raw_content = content
-                    st.session_state.content_hash = hashlib.sha256(content).hexdigest()
-                    st.session_state.filename = uploaded.name
-                    st.session_state.vendor = (
+                    content_hash = hashlib.sha256(content).hexdigest()
+                    vendor_name = (
                         "Palo Alto" if name_lower.endswith(".xml") else "FortiGate"
                     )
+                    try:
+                        with st.spinner(f"Parsing `{uploaded.name}`…"):
+                            if vendor_name == "Palo Alto":
+                                _get_pa_parsers(content_hash, content)
+                            else:
+                                _get_fg_parser(content_hash, content)
+                    except Exception as e:
+                        st.error(f"❌ Error parsing config: {e}")
+                        import traceback
+
+                        with st.expander("🔍 Error details"):
+                            st.code(traceback.format_exc())
+                        return
+
+                    st.session_state.raw_content = content
+                    st.session_state.content_hash = content_hash
+                    st.session_state.filename = uploaded.name
+                    st.session_state.vendor = vendor_name
                     st.session_state.parsed_data = True
                     st.rerun()
         return
 
     if has_tsf:
-        _render_tsf_session()
+        _render_tsf_session(selected_section)
         return
 
     # ── Config viewer flow (sidebar-driven section routing) ─────────────────
@@ -1358,60 +1527,67 @@ def main():
             content_hash = hashlib.sha256(content).hexdigest()
             st.session_state.content_hash = content_hash
 
+        section = selected_section or UNIFIED_SECTIONS[0]
+
         if vendor == "Palo Alto":
             parsers = _get_pa_parsers(content_hash, content)
-            section = selected_section or PA_SECTIONS[0]
 
-            if section == "Dashboard":
-                from views.palo_dashboard_views import render_pa_dashboard
-                render_pa_dashboard(parsers["Dashboard"])
+            if section == "Overview":
+                from views.overview_view import render_pa_overview
+                render_pa_overview(
+                    parsers["Dashboard"],
+                    device_parser=parsers["Device"],
+                    network_parser=parsers["Network"],
+                )
+            elif section == "Interfaces":
+                from views.palo_network_views import render_pa_interfaces_section
+                render_pa_interfaces_section(parsers["Network"])
+            elif section == "Network":
+                from views.palo_network_views import render_pa_network_unified
+                render_pa_network_unified(parsers["Network"])
             elif section == "Policies":
                 from views.palo_policies_views import render_pa_policies
                 render_pa_policies(parsers["Policies"])
-            elif section == "Objects":
+            elif section == "Objects & Security":
                 from views.palo_objects_views import render_pa_objects
                 render_pa_objects(parsers["Objects"])
-            elif section == "Network":
-                from views.palo_network_views import render_pa_network
-                render_pa_network(parsers["Network"])
-            elif section == "Device":
-                from views.palo_device_views import render_pa_device
-                render_pa_device(parsers["Device"])
+            elif section == "VPN & Remote Access":
+                from views.palo_network_views import render_pa_vpn_section
+                render_pa_vpn_section(parsers["Network"])
+            elif section == "Users & Auth":
+                from views.palo_device_views import render_pa_users_auth
+                render_pa_users_auth(parsers["Device"])
+            elif section == "System & Logging":
+                from views.palo_device_views import render_pa_system_logging
+                render_pa_system_logging(parsers["Device"])
 
         else:  # FortiGate
             fg = _get_fg_parser(content_hash, content)
-            section = selected_section or FG_SECTIONS[0]
 
-            if section == "Summary":
-                from views.summary_view import render_summary
-                render_summary(fg)
+            if section == "Overview":
+                from views.overview_view import render_fg_overview
+                render_fg_overview(fg)
             elif section == "Interfaces":
                 from views.interface_view import render_interfaces
                 render_interfaces(fg.parse_interfaces(), "FortiGate")
             elif section == "Network":
-                from views.network_view import render_network
-                render_network(fg)
-            elif section == "Policy & Objects":
-                from views.policy_objects_view import render_policy_objects
-                render_policy_objects(fg)
-            elif section == "Security":
-                from views.security_view import render_security
-                render_security(fg)
-            elif section == "VPN":
+                from views.network_view import render_fg_network_unified
+                render_fg_network_unified(fg)
+            elif section == "Policies":
+                from views.policy_objects_view import render_fg_policies
+                render_fg_policies(fg)
+            elif section == "Objects & Security":
+                from views.policy_objects_view import render_fg_objects_security
+                render_fg_objects_security(fg)
+            elif section == "VPN & Remote Access":
                 from views.vpn_view import render_vpn
                 render_vpn(fg)
-            elif section == "User & Auth":
+            elif section == "Users & Auth":
                 from views.user_view import render_user_auth
                 render_user_auth(fg)
-            elif section == "WiFi & Switch":
-                from views.wifi_view import render_wifi
-                render_wifi(fg)
-            elif section == "System":
-                from views.system_view import render_system
-                render_system(fg)
-            elif section == "Log & Report":
-                from views.log_settings_view import render_log_settings
-                render_log_settings(fg)
+            elif section == "System & Logging":
+                from views.system_view import render_fg_system_logging
+                render_fg_system_logging(fg)
 
     except Exception as e:
         st.error(f"❌ Error loading config: {e}")
@@ -1463,7 +1639,7 @@ def _handle_tsf_upload(zip_bytes: bytes, filename: str):
     st.rerun()
 
 
-def _render_tsf_session():
+def _render_tsf_session(selected_section: str | None = None):
     """Render the TSF Explorer page once a TSF session is active."""
     from tsf.extractor import get_session_path
     from tsf.indexer import get_index
@@ -1486,7 +1662,9 @@ def _render_tsf_session():
         return
 
     try:
-        render_tsf_explorer(index_state)
+        render_tsf_explorer(
+            index_state, selected_section=selected_section or TSF_SECTIONS[0]
+        )
     except Exception as e:
         st.error(f"❌ Error rendering TSF Explorer: {e}")
         import traceback

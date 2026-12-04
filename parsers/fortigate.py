@@ -6,6 +6,15 @@ from .vpn_parser import VPNParserMixin
 from .user_parser import UserParserMixin
 from .wifi_parser import WiFiParserMixin
 from .system_parser import SystemParserMixin
+from utils.lifecycle import derive_fortigate_model_from_serial
+
+
+def _split_quoted_tokens(raw: str) -> list[str]:
+    """Extract quoted tokens or fallback whitespace-delimited tokens from a CLI value."""
+    quoted = re.findall(r'"([^"]+)"', raw)
+    if quoted:
+        return [tok.strip() for tok in quoted if tok.strip()]
+    return [tok.strip() for tok in raw.split() if tok.strip()]
 
 
 class FortiGateParser(
@@ -17,24 +26,83 @@ class FortiGateParser(
     SystemParserMixin,
 ):
 
-    def _extract_block(self, keyword: str) -> str:
-        start_marker = f"config {keyword}"
-        start = self.content.find(start_marker)
-        if start == -1:
-            return ""
-        depth = 0
-        lines = self.content[start:].splitlines()
-        collected = []
-        for line in lines:
+    def __init__(self, content: str):
+        super().__init__(content)
+        self._lines: list[str] = self.content.splitlines()
+        self._block_spans: dict[str, list[tuple[str, int, int]]] = {}
+        self._block_text_cache: dict[str, str] = {}
+        self._vdom_blocks_cache: dict[str, list[tuple[str, str]]] = {}
+        self._build_block_index()
+
+    def _build_block_index(self) -> None:
+        """Index all `config <section>` blocks and their VDOM context in a single linear pass."""
+        config_stack: list[str] = []
+        active_vdom = "root"
+        open_frames: list[tuple[str, str, int, bool]] = []
+        spans = self._block_spans
+
+        for idx, line in enumerate(self._lines):
             stripped = line.strip()
-            collected.append(line)
+            if not stripped or stripped.startswith("#"):
+                continue
+
             if stripped.startswith("config "):
-                depth += 1
-            elif stripped == "end":
-                depth -= 1
-                if depth == 0:
-                    break
-        return "\n".join(collected)
+                section_name = stripped[7:].strip()
+                if not config_stack and section_name == "vdom":
+                    config_stack.append("vdom")
+                    active_vdom = "root"
+                    open_frames.append(("vdom", "root", idx, True))
+                elif not config_stack and section_name == "global":
+                    config_stack.append("global")
+                    active_vdom = "global"
+                    open_frames.append(("global", "global", idx, True))
+                else:
+                    record = not any(s == section_name for s, _, _, _ in open_frames)
+                    config_stack.append(section_name)
+                    open_frames.append((section_name, active_vdom, idx, record))
+                continue
+
+            if stripped == "end":
+                if open_frames:
+                    frame_sec, frame_vdom, start_idx, record = open_frames.pop()
+                    if record:
+                        spans.setdefault(frame_sec, []).append((frame_vdom, start_idx, idx))
+                if config_stack:
+                    popped = config_stack.pop()
+                    if popped in ("vdom", "global"):
+                        active_vdom = "root"
+                continue
+
+            if len(config_stack) == 1 and config_stack[0] == "vdom":
+                edit_m = re.match(r'^edit\s+(?:"([^"]+)"|(\S+))$', stripped)
+                if edit_m:
+                    active_vdom = (edit_m.group(1) or edit_m.group(2) or "root").strip()
+                elif stripped == "next":
+                    active_vdom = "root"
+
+        if open_frames and self._lines:
+            last_idx = len(self._lines) - 1
+            while open_frames:
+                frame_sec, frame_vdom, start_idx, record = open_frames.pop()
+                if record:
+                    spans.setdefault(frame_sec, []).append((frame_vdom, start_idx, last_idx))
+
+        for span_list in spans.values():
+            span_list.sort(key=lambda item: item[1])
+
+    def _extract_block(self, keyword: str) -> str:
+        target = keyword.strip()
+        cached = self._block_text_cache.get(target)
+        if cached is not None:
+            return cached
+        spans = self._block_spans.get(target)
+        if not spans:
+            self._block_text_cache[target] = ""
+            return ""
+        _, start, end = spans[0]
+        block_text = "\n".join(self._lines[start : end + 1])
+        self._block_text_cache[target] = block_text
+        return block_text
 
     def _extract_sub_block(self, parent_block: str, keyword: str) -> str:
         marker = f"config {keyword}"
@@ -55,6 +123,63 @@ class FortiGateParser(
                     break
         return "\n".join(collected)
 
+    def _extract_blocks_with_vdom(self, keyword: str) -> list[tuple[str, str]]:
+        """Return all (vdom, block_text) occurrences of `config <keyword>` across VDOMs."""
+        target = keyword.strip()
+        cached = self._vdom_blocks_cache.get(target)
+        if cached is not None:
+            return list(cached)
+        spans = self._block_spans.get(target)
+        if not spans:
+            self._vdom_blocks_cache[target] = []
+            return []
+        blocks = [
+            (vdom, "\n".join(self._lines[start : end + 1]))
+            for vdom, start, end in spans
+        ]
+        self._vdom_blocks_cache[target] = blocks
+        return list(blocks)
+
+    @staticmethod
+    def _split_edit_entries(block: str) -> list[tuple[str, str]]:
+        """Split a `config ...` block into top-level `(entry_name, body)` pairs."""
+        entries: list[tuple[str, str]] = []
+        depth = 0
+        current_name: str | None = None
+        current_lines: list[str] = []
+
+        for line in block.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("config "):
+                if current_name is not None:
+                    current_lines.append(line)
+                depth += 1
+                continue
+            if stripped == "end":
+                depth = max(0, depth - 1)
+                if current_name is not None and depth >= 1:
+                    current_lines.append(line)
+                elif current_name is not None and depth == 0:
+                    entries.append((current_name, "\n".join(current_lines)))
+                    current_name = None
+                    current_lines = []
+                continue
+            if depth == 1:
+                edit_m = re.match(r'^edit\s+(?:"([^"]+)"|(\S+))$', stripped)
+                if edit_m:
+                    current_name = (edit_m.group(1) or edit_m.group(2) or "").strip()
+                    current_lines = []
+                    continue
+                if stripped == "next" and current_name is not None:
+                    entries.append((current_name, "\n".join(current_lines)))
+                    current_name = None
+                    current_lines = []
+                    continue
+            if current_name is not None:
+                current_lines.append(line)
+
+        return entries
+
     def get_hostname(self) -> str:
         m = re.search(r'set hostname "?([^"\s]+)"?', self.content)
         return m.group(1) if m else "Unknown"
@@ -63,6 +188,7 @@ class FortiGateParser(
         patterns = [
             r'^\s*set\s+sn\s+"?(FG[A-Z0-9]+)"?',
             r'^\s*set\s+csf-device\s+"?(FG[A-Z0-9]+)"?',
+            r'^#serial_number=([A-Za-z0-9]+)',
         ]
 
         for pattern in patterns:
@@ -72,11 +198,36 @@ class FortiGateParser(
 
         return "Unknown"
 
+    def get_hardware_model(self) -> str:
+        """Extract FortiGate hardware model from #config-version header or serial number."""
+        m = re.search(r"#config-version=([^\s-]+)-(\d+\.\d+\.\d+)-FW", self.content)
+        if m:
+            return m.group(1)
+        m2 = re.search(r"#config-version=([^\s-]+)-", self.content)
+        if m2:
+            return m2.group(1)
+        derived = derive_fortigate_model_from_serial(self.get_serial_number())
+        return derived or "Unknown"
+
+    def get_firmware_build(self) -> str:
+        """Extract firmware build identifier (e.g. 'build1639') from #config-version header."""
+        m = re.search(r"#config-version=[^\s-]+-\d+\.\d+\.\d+-FW-(build\d+)", self.content)
+        return m.group(1) if m else "Unknown"
+
     def get_firmware_version(self) -> str:
         m = re.search(r"config-version=\S+-(.+?)-FW", self.content)
         if not m:
             m = re.search(r"config-version=\S+?-([\w\.\-]+)", self.content)
         return m.group(1) if m else "Unknown"
+
+    def get_source_metadata(self) -> dict[str, str]:
+        """Return hardware model, FortiOS version, firmware build, and serial number."""
+        return {
+            "hardware_model": self.get_hardware_model(),
+            "firmware_version": self.get_firmware_version(),
+            "firmware_build": self.get_firmware_build(),
+            "serial_number": self.get_serial_number(),
+        }
 
     def get_wan_ip(self) -> str:
         block = self._extract_block("system interface")
@@ -207,39 +358,63 @@ class FortiGateParser(
         block = self._extract_block("system interface")
         if not block:
             return interfaces
-        entries = re.findall(
-            r'^\s*edit "([^"]+)"(.*?)^\s*next', block, re.DOTALL | re.MULTILINE
-        )
-        for name, body in entries:
-            type_m = re.search(r"set type (\w+)", body)
-            ip_m = re.search(r"set ip ([\d\.]+) ([\d\.]+)", body)
-            acc_m = re.search(r"set allowaccess (.*)", body)
-            parent_m = re.search(r'set interface "([^"]+)"', body)
-            alias_m = re.search(r'set alias "([^"]+)"', body)
-            role_m = re.search(r"set role (\w+)", body)
-            vdom_m = re.search(r'set vdom "([^"]+)"', body)
-            status_m = re.search(r"set status (enable|disable)", body)
+        type_labels = {
+            "hard-switch": "Hardware Switch",
+            "switch": "Hardware Switch",
+            "vlan": "VLAN",
+            "emac-vlan": "EMAC-VLAN",
+            "aggregate": "Aggregate",
+            "redundant": "Redundant",
+            "tunnel": "Tunnel",
+            "loopback": "Loopback",
+            "physical": "Physical",
+            "vap-switch": "VAP Switch",
+            "wl-mesh": "WiFi Mesh",
+        }
+        for name, body in self._split_edit_entries(block):
+            sec_block = self._extract_sub_block(body, "secondaryip")
+            ipv6_block = self._extract_sub_block(body, "ipv6")
+            primary_body = body
+            if sec_block:
+                primary_body = primary_body.replace(sec_block, "")
+            if ipv6_block:
+                primary_body = primary_body.replace(ipv6_block, "")
+
+            type_m = re.search(r"set type ([\w-]+)", primary_body)
+            vlanid_m = re.search(r"set vlanid \d+", primary_body)
+            ip_m = re.search(r"set ip ([\d\.]+) ([\d\.]+)", primary_body)
+            acc_m = re.search(r"set allowaccess ([^\r\n]+)", primary_body)
+            parent_m = re.search(r'set interface "([^"]+)"', primary_body)
+            alias_m = re.search(r'set alias "([^"]+)"', primary_body)
+            role_m = re.search(r"set role ([\w-]+)", primary_body)
+            vdom_m = re.search(r'set vdom "([^"]+)"', primary_body)
+            status_m = re.search(r"set status (enable|disable)", primary_body)
             # Hardware switch members: set member "portA" "portB"
-            mem_raw = re.search(r"set member (.*)", body)
+            mem_raw = re.search(r"set member ([^\r\n]+)", primary_body)
             members = ""
             if mem_raw:
                 members = " ".join(re.findall(r'"([^"]+)"', mem_raw.group(1)))
             # Also handle set members (typo variant)
             if not members:
-                mem_m2 = re.search(r'set (?:memebrs|members) "([^"]+)"', body)
+                mem_m2 = re.search(r'set (?:memebrs|members) "([^"]+)"', primary_body)
                 if mem_m2:
                     members = mem_m2.group(1).replace('"', "")
+
+            raw_type = type_m.group(1).strip().lower() if type_m else ""
+            if not raw_type and (vlanid_m or parent_m):
+                raw_type = "vlan"
+            disp_type = type_labels.get(raw_type, raw_type.capitalize() if raw_type else "Physical")
 
             interfaces[name] = {
                 "Name": name,
                 "Alias": alias_m.group(1) if alias_m else "-",
                 "VDOM": vdom_m.group(1) if vdom_m else "-",
-                "Type": type_m.group(1).capitalize() if type_m else "Physical",
+                "Type": disp_type,
                 "Role": role_m.group(1).capitalize() if role_m else "-",
                 "Members": members if members else "-",
                 "IP/Netmask": f"{ip_m.group(1)}/{ip_m.group(2)}" if ip_m else "-",
                 "Admin Access": (
-                    acc_m.group(1).upper().replace(" ", ", ") if acc_m else "-"
+                    acc_m.group(1).strip().upper().replace(" ", ", ") if acc_m else "-"
                 ),
                 "DHCP Range": dhcp_map.get(name, "-"),
                 "Status": status_m.group(1).capitalize() if status_m else "Enable",
@@ -339,6 +514,146 @@ class FortiGateParser(
                 add_node(name, zone_name=zone_member_map.get(name))
 
         return final_rows
+
+    def parse_interface_endpoints(self) -> list[dict]:
+        """Return VDOM-aware interface metadata including primary, secondary, and IPv6 endpoints."""
+        endpoints: list[dict] = []
+        for vdom_ctx, block in self._extract_blocks_with_vdom("system interface"):
+            block_vdom = "root" if vdom_ctx in ("", "global") else vdom_ctx
+            for name, body in self._split_edit_entries(block):
+                sec_block = self._extract_sub_block(body, "secondaryip")
+                ipv6_block = self._extract_sub_block(body, "ipv6")
+                primary_body = body
+                if sec_block:
+                    primary_body = primary_body.replace(sec_block, "")
+                if ipv6_block:
+                    primary_body = primary_body.replace(ipv6_block, "")
+
+                vdom_m = re.search(r'^\s*set\s+vdom\s+"([^"]+)"', primary_body, re.MULTILINE)
+                type_m = re.search(r'^\s*set\s+type\s+(\S+)', primary_body, re.MULTILINE)
+                role_m = re.search(r'^\s*set\s+role\s+(\S+)', primary_body, re.MULTILINE)
+                status_m = re.search(r'^\s*set\s+status\s+(\S+)', primary_body, re.MULTILINE)
+                mode_m = re.search(r'^\s*set\s+mode\s+(\S+)', primary_body, re.MULTILINE)
+                ip_m = re.search(
+                    r'^\s*set\s+ip\s+([\d\.]+(?:\s+[\d\.]+|/\d+)?)',
+                    primary_body,
+                    re.MULTILINE,
+                )
+                acc_m = re.search(r'^\s*set\s+allowaccess\s+([^\r\n]+)', primary_body, re.MULTILINE)
+
+                secondary_ips: list[dict] = []
+                if sec_block:
+                    for _, sec_body in self._split_edit_entries(sec_block):
+                        sec_ip_m = re.search(
+                            r'^\s*set\s+ip\s+([\d\.]+(?:\s+[\d\.]+|/\d+)?)',
+                            sec_body,
+                            re.MULTILINE,
+                        )
+                        sec_acc_m = re.search(
+                            r'^\s*set\s+allowaccess\s+([^\r\n]+)',
+                            sec_body,
+                            re.MULTILINE,
+                        )
+                        secondary_ips.append(
+                            {
+                                "ip": sec_ip_m.group(1).strip() if sec_ip_m else "",
+                                "allowaccess": (
+                                    _split_quoted_tokens(sec_acc_m.group(1))
+                                    if sec_acc_m
+                                    else []
+                                ),
+                            }
+                        )
+
+                ip6 = ""
+                ip6_allowaccess: list[str] = []
+                if ipv6_block:
+                    ip6_m = re.search(
+                        r'^\s*set\s+ip6-address\s+(\S+)',
+                        ipv6_block,
+                        re.MULTILINE,
+                    )
+                    ip6_acc_m = re.search(
+                        r'^\s*set\s+ip6-allowaccess\s+([^\r\n]+)',
+                        ipv6_block,
+                        re.MULTILINE,
+                    )
+                    ip6 = ip6_m.group(1).strip() if ip6_m else ""
+                    if ip6_acc_m:
+                        ip6_allowaccess = _split_quoted_tokens(ip6_acc_m.group(1))
+
+                endpoints.append(
+                    {
+                        "name": name,
+                        "vdom": vdom_m.group(1).strip() if vdom_m else block_vdom,
+                        "type": type_m.group(1).strip().lower() if type_m else "physical",
+                        "role": role_m.group(1).strip().lower() if role_m else "",
+                        "status": status_m.group(1).strip().lower() if status_m else "enable",
+                        "mode": mode_m.group(1).strip().lower() if mode_m else "static",
+                        "ip": ip_m.group(1).strip() if ip_m else "",
+                        "allowaccess": _split_quoted_tokens(acc_m.group(1)) if acc_m else [],
+                        "secondary_ips": secondary_ips,
+                        "ip6": ip6,
+                        "ip6_allowaccess": ip6_allowaccess,
+                    }
+                )
+        return endpoints
+
+    def parse_local_in_policies(self) -> list[dict]:
+        """Return VDOM-aware `config firewall local-in-policy` entries."""
+        policies: list[dict] = []
+        for vdom_ctx, block in self._extract_blocks_with_vdom("firewall local-in-policy"):
+            vdom = "root" if vdom_ctx in ("", "global") else vdom_ctx
+            for pol_id, body in self._split_edit_entries(block):
+                intf_m = re.search(r'^\s*set\s+intf\s+([^\r\n]+)', body, re.MULTILINE)
+                src_m = re.search(r'^\s*set\s+srcaddr\s+([^\r\n]+)', body, re.MULTILINE)
+                dst_m = re.search(r'^\s*set\s+dstaddr\s+([^\r\n]+)', body, re.MULTILINE)
+                svc_m = re.search(r'^\s*set\s+service\s+([^\r\n]+)', body, re.MULTILINE)
+                act_m = re.search(r'^\s*set\s+action\s+(\S+)', body, re.MULTILINE)
+                st_m = re.search(r'^\s*set\s+status\s+(\S+)', body, re.MULTILINE)
+                policies.append(
+                    {
+                        "id": pol_id,
+                        "vdom": vdom,
+                        "intf": _split_quoted_tokens(intf_m.group(1)) if intf_m else [],
+                        "srcaddr": _split_quoted_tokens(src_m.group(1)) if src_m else [],
+                        "dstaddr": _split_quoted_tokens(dst_m.group(1)) if dst_m else [],
+                        "service": _split_quoted_tokens(svc_m.group(1)) if svc_m else [],
+                        "action": act_m.group(1).strip().lower() if act_m else "",
+                        "status": st_m.group(1).strip().lower() if st_m else "enable",
+                    }
+                )
+        return policies
+
+    def parse_policy_endpoints(self) -> list[dict]:
+        """Return VDOM-aware firewall policy fields needed for exposure/DNAT checks."""
+        rows: list[dict] = []
+        for vdom_ctx, block in self._extract_blocks_with_vdom("firewall policy"):
+            vdom = "root" if vdom_ctx in ("", "global") else vdom_ctx
+            for pol_id, body in self._split_edit_entries(block):
+                name_m = re.search(r'^\s*set\s+name\s+"([^"]+)"', body, re.MULTILINE)
+                act_m = re.search(r'^\s*set\s+action\s+(\S+)', body, re.MULTILINE)
+                st_m = re.search(r'^\s*set\s+status\s+(\S+)', body, re.MULTILINE)
+                src_m = re.search(r'^\s*set\s+srcaddr\s+([^\r\n]+)', body, re.MULTILINE)
+                dst_m = re.search(r'^\s*set\s+dstaddr\s+([^\r\n]+)', body, re.MULTILINE)
+                srcintf_m = re.search(r'^\s*set\s+srcintf\s+([^\r\n]+)', body, re.MULTILINE)
+                dstintf_m = re.search(r'^\s*set\s+dstintf\s+([^\r\n]+)', body, re.MULTILINE)
+                svc_m = re.search(r'^\s*set\s+service\s+([^\r\n]+)', body, re.MULTILINE)
+                rows.append(
+                    {
+                        "policy_id": int(pol_id) if pol_id.isdigit() else pol_id,
+                        "name": name_m.group(1).strip() if name_m else "",
+                        "vdom": vdom,
+                        "srcintf": _split_quoted_tokens(srcintf_m.group(1)) if srcintf_m else [],
+                        "dstintf": _split_quoted_tokens(dstintf_m.group(1)) if dstintf_m else [],
+                        "srcaddr": _split_quoted_tokens(src_m.group(1)) if src_m else [],
+                        "dstaddr": _split_quoted_tokens(dst_m.group(1)) if dst_m else [],
+                        "service": _split_quoted_tokens(svc_m.group(1)) if svc_m else [],
+                        "action": act_m.group(1).strip().lower() if act_m else "",
+                        "status": st_m.group(1).strip().lower() if st_m else "enable",
+                    }
+                )
+        return rows
 
     def parse_policies(self) -> list:
         block = self._extract_block("firewall policy")
@@ -742,6 +1057,37 @@ class FortiGateParser(
             )
         return rows
 
+    def parse_vip_details(self) -> list[dict]:
+        """Return VDOM-aware structured Virtual IP records for exposure & DNAT analysis."""
+        vips: list[dict] = []
+        for vdom_ctx, block in self._extract_blocks_with_vdom("firewall vip"):
+            vdom = "root" if vdom_ctx in ("", "global") else vdom_ctx
+            for name, body in self._split_edit_entries(block):
+                extip_m = re.search(r'^\s*set\s+extip\s+(\S+)', body, re.MULTILINE)
+                mappedip_m = re.search(r'^\s*set\s+mappedip\s+([^\r\n]+)', body, re.MULTILINE)
+                extintf_m = re.search(r'^\s*set\s+extintf\s+(?:"([^"]+)"|(\S+))', body, re.MULTILINE)
+                extport_m = re.search(r'^\s*set\s+extport\s+(\S+)', body, re.MULTILINE)
+                mappedport_m = re.search(r'^\s*set\s+mappedport\s+(\S+)', body, re.MULTILINE)
+                type_m = re.search(r'^\s*set\s+type\s+(\S+)', body, re.MULTILINE)
+                proto_m = re.search(r'^\s*set\s+protocol\s+(\S+)', body, re.MULTILINE)
+                status_m = re.search(r'^\s*set\s+status\s+(\S+)', body, re.MULTILINE)
+                extintf = (extintf_m.group(1) or extintf_m.group(2)).strip() if extintf_m else "any"
+                vips.append(
+                    {
+                        "name": name,
+                        "vdom": vdom,
+                        "extintf": extintf,
+                        "extip": extip_m.group(1).strip() if extip_m else "",
+                        "mappedip": _split_quoted_tokens(mappedip_m.group(1)) if mappedip_m else [],
+                        "extport": extport_m.group(1).strip() if extport_m else "",
+                        "mappedport": mappedport_m.group(1).strip() if mappedport_m else "",
+                        "type": type_m.group(1).strip().lower() if type_m else "static-nat",
+                        "protocol": proto_m.group(1).strip().lower() if proto_m else "",
+                        "status": status_m.group(1).strip().lower() if status_m else "enable",
+                    }
+                )
+        return vips
+
     def parse_ip_pools(self) -> list:
         block = self._extract_block("firewall ippool")
         if not block:
@@ -1119,6 +1465,21 @@ class FortiGateParser(
             "health_checks": health_checks,
             "services": services,
         }
+
+    def parse_sdwan_member_interfaces(self) -> set[tuple[str, str]]:
+        """Return `(vdom, interface_name)` pairs configured as SD-WAN members."""
+        members: set[tuple[str, str]] = set()
+        for keyword in ("system sdwan", "system virtual-wan-link"):
+            for vdom_ctx, block in self._extract_blocks_with_vdom(keyword):
+                vdom = "root" if vdom_ctx in ("", "global") else vdom_ctx
+                members_sub = self._extract_sub_block(block, "members")
+                if not members_sub:
+                    continue
+                for _, body in self._split_edit_entries(members_sub):
+                    intf_m = re.search(r'^\s*set\s+interface\s+"([^"]+)"', body, re.MULTILINE)
+                    if intf_m and intf_m.group(1).strip():
+                        members.add((vdom, intf_m.group(1).strip()))
+        return members
 
     def parse_static_routes(self) -> list:
         block = self._extract_block("router static")

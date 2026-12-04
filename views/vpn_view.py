@@ -1,13 +1,18 @@
+import re
 import streamlit as st
-import pandas as pd
-from views.ui_theme import lazy_tabs
+from views.table_utils import st_table
+from views.ui_theme import lazy_tabs, render_section_heading
 
 
-def _show_table(rows, empty_msg="Not configured"):
+def _slug(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(value).lower()).strip("_") or "item"
+
+
+def _show_table(rows, empty_msg="Not configured", key="vpn_table", export_filename=None):
     if not rows:
         st.info(empty_msg)
         return
-    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+    st_table(rows, key=key, export_filename=export_filename or f"{key}.csv")
 
 
 def _metric(label, value):
@@ -18,7 +23,7 @@ def _ipsec_detail(phase1, phase2_list):
     """Show full detail of a single IPSec tunnel."""
     p = phase1
 
-    st.markdown("### Network")
+    render_section_heading("Network")
     c1, c2, c3 = st.columns(3)
     c1.metric("IP Version",      f"IPv{p.get('ip_version', '4')}")
     c2.metric("Remote Gateway",  p.get("remote_gw", "-"))
@@ -49,14 +54,14 @@ def _ipsec_detail(phase1, phase2_list):
     c17.metric("Net Device",      p.get("net_device", "-").capitalize())
 
     st.divider()
-    st.markdown("### Authentication")
+    render_section_heading("Authentication")
     c1, c2, c3 = st.columns(3)
     c1.metric("Method",      p.get("authmethod", "psk").upper().replace("PSK", "Pre-shared Key").replace("SIGNATURE", "Signature"))
     c2.metric("IKE Version", f"IKEv{p.get('ike_version', '1')}")
     c3.metric("Mode",        p.get("mode", "main").replace("main", "Main (ID Protection)").replace("aggressive", "Aggressive").title())
 
     st.divider()
-    st.markdown("### Phase 1 Proposal")
+    render_section_heading("Phase 1 Proposal")
     proposals = p.get("proposal", "-").split()
     if proposals and proposals[0] != "-":
         prop_rows = []
@@ -65,7 +70,11 @@ def _ipsec_detail(phase1, phase2_list):
             enc  = parts[0].upper() if len(parts) > 0 else "-"
             auth = parts[1].upper() if len(parts) > 1 else "-"
             prop_rows.append({"Encryption": enc, "Authentication": auth})
-        st.dataframe(pd.DataFrame(prop_rows), width="stretch", hide_index=True)
+        st_table(
+            prop_rows,
+            key=f"fg_vpn_p1_{_slug(p.get('name', ''))}",
+            export_filename=f"ipsec_p1_{_slug(p.get('name', ''))}_proposal.csv",
+        )
     else:
         st.info("No proposal configured.")
 
@@ -76,14 +85,14 @@ def _ipsec_detail(phase1, phase2_list):
 
     if p.get("xauthtype", "disable") != "disable":
         st.divider()
-        st.markdown("### XAuth")
+        render_section_heading("XAuth")
         st.metric("XAuth Type", p.get("xauthtype", "-").capitalize())
 
     # Phase 2 selectors for this tunnel
     tunnel_p2 = [p2 for p2 in phase2_list if p2.get("phase1name") == p.get("name")]
     if tunnel_p2:
         st.divider()
-        st.markdown("### Phase 2 Selectors")
+        render_section_heading("Phase 2 Selectors")
         for p2 in tunnel_p2:
             with st.expander(f"Selector: {p2.get('name', '-')}", expanded=len(tunnel_p2) == 1):
                 if p2.get("comments", "-") != "-":
@@ -110,7 +119,11 @@ def _ipsec_detail(phase1, phase2_list):
                         "Authentication": parts[1].upper() if len(parts) > 1 else "-",
                     })
                 if prop_rows:
-                    st.dataframe(pd.DataFrame(prop_rows), width="stretch", hide_index=True)
+                    st_table(
+                        prop_rows,
+                        key=f"fg_vpn_p2_{_slug(p.get('name', ''))}_{_slug(p2.get('name', ''))}",
+                        export_filename=f"ipsec_p2_{_slug(p2.get('name', ''))}_proposal.csv",
+                    )
 
                 c1, c2, c3, c4 = st.columns(4)
                 c1.metric("DH Group",      p2.get("dhgrp", "-"))
@@ -139,7 +152,7 @@ def _ssl_portal_detail(portal):
     st.markdown(f"**IP Pools:** {p.get('ip_pools', '-')}")
 
     st.divider()
-    st.markdown("#### Tunnel Mode Client Options")
+    render_section_heading("Tunnel Mode Client Options")
     c1, c2, c3 = st.columns(3)
     c1.metric("Save Password",  p.get("save_password", "-"))
     c2.metric("Auto Connect",   p.get("auto_connect", "-"))
@@ -150,7 +163,7 @@ def _ssl_portal_detail(portal):
     c5.metric("Host Check",          p.get("host_check", "-").title())
 
     st.divider()
-    st.markdown("#### Web Mode Settings")
+    render_section_heading("Web Mode Settings")
     c1, c2 = st.columns(2)
     c1.metric("Theme",          p.get("theme", "Default"))
     c2.metric("Portal Message", p.get("portal_msg", "-"))
@@ -166,15 +179,19 @@ def _ssl_portal_detail(portal):
     c8.metric("RDP/VNC Clipboard", p.get("clipboard", "-"))
 
     st.divider()
-    st.markdown("#### FortiClient Download")
+    render_section_heading("FortiClient Download")
     c1, c2 = st.columns(2)
     c1.metric("FortiClient Download", p.get("forticlient_download", "-"))
 
     bookmarks = p.get("bookmarks", [])
     st.divider()
-    st.markdown("#### Predefined Bookmarks")
+    render_section_heading("Predefined Bookmarks")
     if bookmarks:
-        st.dataframe(pd.DataFrame(bookmarks), width="stretch", hide_index=True)
+        st_table(
+            bookmarks,
+            key=f"fg_vpn_bookmarks_{_slug(p.get('name', ''))}",
+            export_filename=f"ssl_portal_{_slug(p.get('name', ''))}_bookmarks.csv",
+        )
     else:
         st.info("No predefined bookmarks configured.")
 
@@ -193,7 +210,7 @@ def render_vpn(parser):
 
     # ── IPSec Tunnels ─────────────────────────────────────────────────────────
     if tab == "IPSec Tunnels":
-        st.markdown("#### IPSec Tunnels")
+        render_section_heading("IPSec Tunnels")
         phase1_list = parser.parse_ipsec_phase1()
         phase2_list = parser.parse_ipsec_phase2()
 
@@ -210,19 +227,14 @@ def render_vpn(parser):
                 "Comment":            p["comments"],
             } for p in phase1_list]
 
-            df = pd.DataFrame(summary)
-            st.dataframe(
-                df,
-                width="stretch",
-                hide_index=True,
-                column_config={
-                    "Status": st.column_config.TextColumn("Status"),
-                    "Interface Binding": st.column_config.TextColumn("Interface Binding"),
-                }
+            st_table(
+                summary,
+                key="fg_vpn_ipsec_summary",
+                export_filename="ipsec_tunnels.csv",
             )
 
             st.divider()
-            st.markdown("#### Tunnel Details")
+            render_section_heading("Tunnel Details")
             tunnel_names = [p["name"] for p in phase1_list]
             selected = st.selectbox("Select tunnel to inspect", tunnel_names, key="ipsec_select")
             if selected:
@@ -233,12 +245,17 @@ def render_vpn(parser):
 
     # ── IPSec Concentrator ────────────────────────────────────────────────────
     elif tab == "IPSec Concentrator":
-        st.markdown("#### IPSec Concentrator")
-        _show_table(parser.parse_ipsec_concentrator(), "No IPSec concentrators configured.")
+        render_section_heading("IPSec Concentrator")
+        _show_table(
+            parser.parse_ipsec_concentrator(),
+            "No IPSec concentrators configured.",
+            key="fg_vpn_concentrator",
+            export_filename="ipsec_concentrator.csv",
+        )
 
     # ── SSL-VPN Portals ───────────────────────────────────────────────────────
     elif tab == "SSL-VPN Portals":
-        st.markdown("#### SSL-VPN Portals")
+        render_section_heading("SSL-VPN Portals")
         portals = parser.parse_ssl_portals()
         if not portals:
             st.info("No SSL-VPN portals configured.")
@@ -250,10 +267,14 @@ def render_vpn(parser):
                 "IP Pools":    p["ip_pools"],
                 "Split Tunneling": p["split_tunneling"],
             } for p in portals]
-            st.dataframe(pd.DataFrame(summary), width="stretch", hide_index=True)
+            st_table(
+                summary,
+                key="fg_vpn_ssl_portals",
+                export_filename="ssl_vpn_portals.csv",
+            )
 
             st.divider()
-            st.markdown("#### Portal Details")
+            render_section_heading("Portal Details")
             portal_names = [p["name"] for p in portals]
             selected = st.selectbox("Select portal to inspect", portal_names, key="portal_select")
             if selected:
@@ -263,12 +284,12 @@ def render_vpn(parser):
 
     # ── SSL-VPN Settings ──────────────────────────────────────────────────────
     elif tab == "SSL-VPN Settings":
-        st.markdown("#### SSL-VPN Settings")
+        render_section_heading("SSL-VPN Settings")
         settings = parser.parse_ssl_settings()
         if not settings:
             st.info("No SSL-VPN settings configured.")
         else:
-            st.markdown("##### Connection Settings")
+            render_section_heading("Connection Settings")
             c1, c2, c3 = st.columns(3)
             c1.metric("Status",      settings.get("enabled", "-").capitalize())
             c2.metric("Port",        settings.get("port", "443"))
@@ -284,7 +305,7 @@ def render_vpn(parser):
             st.markdown(f"**Restrict Access:** {settings.get('restrict_access', 'Allow Any')}")
 
             st.divider()
-            st.markdown("##### Tunnel Mode Client Settings")
+            render_section_heading("Tunnel Mode Client Settings")
             c1, c2 = st.columns(2)
             c1.metric("DNS Server 1", settings.get("dns_server1", "Same as client"))
             c2.metric("DNS Server 2", settings.get("dns_server2", "-"))
@@ -297,18 +318,31 @@ def render_vpn(parser):
                 st.markdown(f"**Address Range:** {settings.get('ip_range', '-')}")
 
             st.divider()
-            st.markdown("##### Authentication / Portal Mapping")
+            render_section_heading("Authentication / Portal Mapping")
             auth_rules = settings.get("auth_rules", [])
             if auth_rules:
-                st.dataframe(pd.DataFrame(auth_rules), width="stretch", hide_index=True)
+                st_table(
+                    auth_rules,
+                    key="fg_vpn_ssl_auth_rules",
+                    export_filename="ssl_vpn_auth_rules.csv",
+                )
             else:
                 default_portal = settings.get("default_portal", "full-access")
-                st.dataframe(pd.DataFrame([{
-                    "Users/Groups": "All Other Users/Groups",
-                    "Portal":       default_portal,
-                }]), width="stretch", hide_index=True)
+                st_table(
+                    [{
+                        "Users/Groups": "All Other Users/Groups",
+                        "Portal":       default_portal,
+                    }],
+                    key="fg_vpn_ssl_auth_default",
+                    export_filename="ssl_vpn_auth_rules.csv",
+                )
 
     # ── SSL-VPN Clients ───────────────────────────────────────────────────────
     elif tab == "SSL-VPN Clients":
-        st.markdown("#### SSL-VPN Clients")
-        _show_table(parser.parse_ssl_clients(), "No SSL-VPN client configurations found.")
+        render_section_heading("SSL-VPN Clients")
+        _show_table(
+            parser.parse_ssl_clients(),
+            "No SSL-VPN client configurations found.",
+            key="fg_vpn_ssl_clients",
+            export_filename="ssl_vpn_clients.csv",
+        )

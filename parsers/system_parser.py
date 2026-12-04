@@ -14,16 +14,20 @@ class SystemParserMixin:
                 m = re.search(p, body)
                 return m.group(1).strip() if m else d
             trusted_hosts = []
-            for i in range(1, 7):
-                h = g(rf'set trusthost{i} ([\d\./]+)')
-                if h != "-" and not h.startswith("0.0.0.0"):
-                    trusted_hosts.append(h)
+            for i in range(1, 11):
+                h = g(rf'set trusthost{i}\s+([^\r\n]+)').strip().strip('"')
+                if not h or h == "-":
+                    continue
+                if h.startswith("0.0.0.0") or h in {"::/0", "::"}:
+                    continue
+                trusted_hosts.append(h)
+            two_factor = g(r'set two-factor(?:-authentication)?\s+(\S+)', "disable").capitalize()
             rows.append({
                 "Name":          name,
                 "Profile":       g(r'set accprofile "([^"]+)"', "super_admin"),
                 "Type":          "Local",
                 "Trusted Hosts": ", ".join(trusted_hosts) if trusted_hosts else "Any",
-                "2FA":           g(r'set two-factor (\S+)', "disable").capitalize(),
+                "2FA":           two_factor,
                 "VDOM":          g(r'set vdom "([^"]+)"', "root"),
             })
         return rows

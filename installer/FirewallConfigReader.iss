@@ -1,4 +1,4 @@
-; Inno Setup 6 script for Firewall Config Reader (Option 2: Embedded Python)
+; Inno Setup 6 script for Firewall Config Reader (PyInstaller --onedir)
 
 #define MyAppName "Firewall Config Reader"
 #ifndef MyAppVersion
@@ -6,8 +6,7 @@
 #endif
 #define MyAppPublisher "Firewall Config Reader"
 #define MyAppURL "https://github.com/udin321/firewall-config-reader"
-#define MyAppExe "python\pythonw.exe"
-#define MyAppParams """{app}\app\windows_desktop_launcher.py"""
+#define MyAppExe "FirewallConfigReader.exe"
 
 [Setup]
 AppId={{8F9C3F7D-6D8E-4E2A-B4E9-5B17E9C4A102}
@@ -29,6 +28,8 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayName={#MyAppName}
+SetupIconFile=..\assets\app_icon.ico
+UninstallDisplayIcon={app}\{#MyAppExe}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -37,13 +38,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "..\build\windows_embed\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\pyinstaller_onedir\FirewallConfigReader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Parameters: {#MyAppParams}; WorkingDir: "{app}\app"
-Name: "{group}\{#MyAppName} (Debug Console)"; Filename: "{app}\LaunchFirewallConfigReader.bat"; Parameters: "--debug"; WorkingDir: "{app}"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Parameters: {#MyAppParams}; WorkingDir: "{app}\app"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExe}"; Parameters: {#MyAppParams}; WorkingDir: "{app}\app"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

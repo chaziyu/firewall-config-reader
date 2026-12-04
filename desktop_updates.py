@@ -1,7 +1,6 @@
 """Offer official releases without silently executing downloaded binaries."""
 import json
 import urllib.request
-import webbrowser
 from pathlib import Path
 
 API = "https://api.github.com/repos/udin321/firewall-config-reader/releases/latest"
@@ -20,7 +19,8 @@ def check_update_available(root: Path) -> str | None:
         tag = release.get("tag_name", "")
         if not tag.startswith("exe-") or tag == "exe-" + installed:
             return None
-        if not any(a.get("name") == "FirewallConfigReader.exe" for a in release.get("assets", [])):
+        assets = {a.get("name") for a in release.get("assets", [])}
+        if "FirewallConfigReader.exe" not in assets and "FirewallConfigReader-Setup.exe" not in assets:
             return None
         return tag
     except Exception:
@@ -32,8 +32,6 @@ def show_update(root: Path):
         tag = check_update_available(root)
         if not tag:
             return
-        print("A newer Firewall Config Reader release is available:", tag)
-        if input("Open official download page? [y/N] ").strip().lower() == "y":
-            webbrowser.open(RELEASES)
+        print(f"A newer Firewall Config Reader release is available: {tag} ({RELEASES})")
     except Exception as exc:
         print("Update check unavailable; continuing locally:", exc)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+from multiprocessing import freeze_support
 import os
 from pathlib import Path
 import shutil
@@ -22,7 +23,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 
-APP_DIR = Path(__file__).resolve().parent
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
@@ -76,6 +77,16 @@ def enable_dpi_awareness() -> None:
         pass
     try:
         ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+def set_app_user_model_id(app_id: str = "FirewallConfigReader.DesktopApp") -> None:
+    """Set explicit Windows AppUserModelID so taskbar pinning binds to this EXE."""
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
     except Exception:
         pass
 
@@ -465,8 +476,178 @@ def _check_updates_async(root: Path) -> None:
     threading.Thread(target=_worker, daemon=True).start()
 
 
+def _ensure_stdio() -> None:
+    """Redirect None stdio streams to devnull under PyInstaller --windowed builds."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+
+def _run_streamlit_server(port: int) -> int:
+    """Run the Streamlit backend in-process (used by frozen --windowed subprocesses)."""
+    _ensure_stdio()
+    if str(APP_DIR) not in sys.path:
+        sys.path.insert(0, str(APP_DIR))
+    os.chdir(str(APP_DIR))
+    from streamlit.web import cli
+
+    sys.argv = [
+        "streamlit",
+        "run",
+        str(APP_DIR / "app.py"),
+        "--global.developmentMode=false",
+        "--server.address=127.0.0.1",
+        f"--server.port={port}",
+        "--server.headless=true",
+        "--browser.gatherUsageStats=false",
+        "--server.fileWatcherType=none",
+        "--server.runOnSave=false",
+    ]
+    return int(cli.main() or 0)
+
+
+def _apply_window_icon(hwnd: int | None, icon_path: Path) -> None:
+    """Apply small and large Win32 window icons from an .ico file."""
+    if os.name != "nt" or not hwnd or not icon_path.is_file():
+        return
+    try:
+        user32 = ctypes.windll.user32
+        IMAGE_ICON = 1
+        LR_LOADFROMFILE = 0x0010
+        WM_SETICON = 0x0080
+        ICON_SMALL = 0
+        ICON_BIG = 1
+        h_small = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+        h_big = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 32, 32, LR_LOADFROMFILE)
+        if h_small:
+            user32.SendMessageW(wintypes.HWND(hwnd), WM_SETICON, ICON_SMALL, h_small)
+        if h_big:
+            user32.SendMessageW(wintypes.HWND(hwnd), WM_SETICON, ICON_BIG, h_big)
+    except Exception:
+        pass
+
+
+def _run_pywebview_window(
+    url: str,
+    work_area: tuple[int, int, int, int],
+    settings: dict,
+    splash: NativeSplash,
+    app_dir: Path,
+) -> bool:
+    """Launch the UI inside a native pywebview (WebView2) window owned by this process.
+
+    Returns False if pywebview is unavailable or WebView2 fails to initialize so the
+    caller can fall back to Edge/Chrome app mode.
+    """
+    try:
+        import inspect
+        import webview
+    except ImportError:
+        return False
+
+    x, y, w, h = compute_centered_geometry(
+        work_area,
+        settings.get("window_width"),
+        settings.get("window_height"),
+    )
+    was_maximized = bool(settings.get("window_maximized", False))
+    webview.settings["ALLOW_DOWNLOADS"] = True
+
+    storage_dir = get_settings_path().parent / "webview_data"
+    storage_dir.mkdir(parents=True, exist_ok=True)
+
+    icon_path = app_dir / "assets" / "app_icon.ico"
+    state = {"w": int(w), "h": int(h), "maximized": was_maximized}
+
+    window = webview.create_window(
+        APP_TITLE,
+        url,
+        x=x,
+        y=y,
+        width=w,
+        height=h,
+        min_size=(800, 600),
+        maximized=was_maximized,
+        text_select=True,
+        zoomable=True,
+    )
+
+    def _on_resized(new_w: int, new_h: int) -> None:
+        if not state["maximized"] and new_w >= 400 and new_h >= 300:
+            state["w"] = int(new_w)
+            state["h"] = int(new_h)
+
+    def _on_maximized() -> None:
+        state["maximized"] = True
+
+    def _on_restored() -> None:
+        state["maximized"] = False
+
+    def _on_shown() -> None:
+        hwnd: int | None = None
+        try:
+            native = getattr(window, "native", None)
+            handle = getattr(native, "Handle", None)
+            if handle is not None:
+                hwnd = int(handle.ToInt64())
+        except Exception:
+            hwnd = None
+        if not hwnd:
+            hwnd = _find_app_window()
+        _apply_window_icon(hwnd, icon_path)
+        splash.close()
+        _check_updates_async(app_dir)
+
+    def _save_window_state() -> None:
+        save_settings(
+            {
+                "window_width": int(state["w"]),
+                "window_height": int(state["h"]),
+                "window_maximized": bool(state["maximized"]),
+            }
+        )
+
+    window.events.resized += _on_resized
+    window.events.maximized += _on_maximized
+    window.events.restored += _on_restored
+    window.events.shown += _on_shown
+    window.events.closing += _save_window_state
+
+    start_kwargs: dict[str, object] = {
+        "gui": "edgechromium",
+        "private_mode": False,
+        "storage_path": str(storage_dir),
+    }
+    try:
+        if icon_path.is_file() and "icon" in inspect.signature(webview.start).parameters:
+            start_kwargs["icon"] = str(icon_path)
+    except Exception:
+        pass
+
+    try:
+        webview.start(**start_kwargs)
+    except Exception:
+        splash.close()
+        return False
+    finally:
+        splash.close()
+
+    _save_window_state()
+    return True
+
+
 def main() -> int:
+    freeze_support()
+    _ensure_stdio()
+
+    if len(sys.argv) >= 3 and sys.argv[1] == "--run-server":
+        return _run_streamlit_server(int(sys.argv[2]))
+    if os.environ.get("FW_DESKTOP_SMOKE") == "1":
+        return _run_streamlit_server(8501)
+
     enable_dpi_awareness()
+    set_app_user_model_id()
     settings = load_settings()
     work_area = get_work_area()
 
@@ -481,21 +662,24 @@ def main() -> int:
         return 1
 
     port = _find_free_port()
-    cmd = [
-        sys.executable,
-        "-m",
-        "streamlit",
-        "run",
-        str(app_py),
-        "--server.address",
-        "127.0.0.1",
-        "--server.port",
-        str(port),
-        "--server.headless",
-        "true",
-        "--browser.gatherUsageStats",
-        "false",
-    ]
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--run-server", str(port)]
+    else:
+        cmd = [
+            sys.executable,
+            "-m",
+            "streamlit",
+            "run",
+            str(app_py),
+            "--server.address",
+            "127.0.0.1",
+            "--server.port",
+            str(port),
+            "--server.headless",
+            "true",
+            "--browser.gatherUsageStats",
+            "false",
+        ]
 
     creation_flags = CREATE_NO_WINDOW if os.name == "nt" else 0
     server_proc = subprocess.Popen(
@@ -513,6 +697,9 @@ def main() -> int:
             return 1
 
         url = f"http://127.0.0.1:{port}"
+        if _run_pywebview_window(url, work_area, settings, splash, APP_DIR):
+            return 0
+
         browser_exe = _find_app_browser()
         if not browser_exe:
             splash.close()

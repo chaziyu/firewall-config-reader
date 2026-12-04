@@ -4,7 +4,14 @@ import streamlit as st
 import pandas as pd
 from parsers.palo_network import PaloNetworkParser
 from views.table_utils import st_table
-from views.ui_theme import get_palette, get_theme_mode, lazy_tabs
+from views.ui_theme import (
+    get_interface_category_colors,
+    get_palette,
+    get_theme_mode,
+    lazy_tabs,
+    render_color_legend,
+    render_section_heading,
+)
 
 
 def _show(
@@ -27,52 +34,44 @@ def _show(
     )
 
 
-def render_pa_network(parser: PaloNetworkParser):
+def _render_pa_net_tab(parser: PaloNetworkParser, tab: str) -> None:
     pal = get_palette()
     is_dark = get_theme_mode() == "dark"
 
-    tab = lazy_tabs(
-        [
-            "Interfaces",
-            "Zones",
-            "VLANs",
-            "Virtual Wires",
-            "Virtual Router",
-            "IPSec & GRE Tunnels",
-            "DHCP",
-            "DNS Proxy",
-            "GlobalProtect",
-            "QoS",
-            "Network Profiles",
-            "SD-WAN Profiles",
-        ],
-        key="pa_net_tab",
-    )
-
     # ── Interfaces ────────────────────────────────────────────
     if tab == "Interfaces":
-        intf_tab = lazy_tabs(
-            ["Ethernet / Aggregate", "VLAN", "Loopback", "Tunnel", "SD-WAN"],
-            key="pa_net_intf_sub",
-        )
+        tab_col, legend_col = st.columns([3, 2], vertical_alignment="center")
+        with tab_col:
+            intf_tab = lazy_tabs(
+                ["Ethernet / Aggregate", "VLAN", "Loopback", "Tunnel", "SD-WAN"],
+                key="pa_net_intf_sub",
+            )
 
         if intf_tab == "Ethernet / Aggregate":
+            cat_colors = get_interface_category_colors()
+            eth_colors = {
+                "HA": cat_colors["ha"],
+                "Aggregate (Parent)": cat_colors["aggregate"],
+                "Sub-Interface": cat_colors["subinterface"],
+                "Virtual Wire": cat_colors["zone"],
+            }
+            with legend_col:
+                render_color_legend(list(eth_colors.items()), align="flex-end")
+
             rows = parser.get_ethernet_interfaces()
 
             def _hl_eth(row):
                 t = str(row.get("Type", ""))
-                if t == "HA":
-                    style = f"background-color:#3d2f18;color:{pal['text']}" if is_dark else "background-color:#fef3e2;color:#1c1829"
-                    return [style] * len(row)
-                if "Aggregate (Parent)" in t:
-                    style = f"background-color:#1b2c44;color:{pal['text']}" if is_dark else "background-color:#eaf4fb;color:#1c1829"
-                    return [style] * len(row)
-                if "Sub-Interface" in t:
-                    style = f"background-color:{pal['surface_alt']};color:{pal['text']}"
-                    return [style] * len(row)
-                if t == "Virtual Wire":
-                    style = f"background-color:{pal['row_panorama_bg']};color:{pal['row_panorama_fg']}"
-                    return [style] * len(row)
+                matched = (
+                    "HA" if t == "HA"
+                    else "Aggregate (Parent)" if "Aggregate (Parent)" in t
+                    else "Sub-Interface" if "Sub-Interface" in t
+                    else "Virtual Wire" if t == "Virtual Wire"
+                    else None
+                )
+                if matched:
+                    bg, fg = eth_colors[matched]
+                    return [f"background-color:{bg};color:{fg}"] * len(row)
                 return [""] * len(row)
 
             _show(
@@ -197,20 +196,21 @@ def render_pa_network(parser: PaloNetworkParser):
                             c3.metric("Strict Source", ecmp.get("strict_source", "-"))
                     elif vr_sub == "Static Routes":
                         sr = detail.get("static_v4", [])
+                        sr_mon_bg = "#193524" if is_dark else "#e8f8f0"
 
                         def _hl_sr(row):
                             if row.get("Path Mon") == "yes":
-                                style = f"background-color:#193524;color:{pal['text']}" if is_dark else "background-color:#e8f8f0;color:#1c1829"
-                                return [style] * len(row)
+                                return [f"background-color:{sr_mon_bg};color:{pal['text']}"] * len(row)
                             return [""] * len(row)
 
+                        mon_count = sum(1 for r in sr if r.get("Path Mon") == "yes")
                         _show(
                             sr,
                             key=f"pa_vr_{detail['name']}_routes",
                             style_fn=_hl_sr,
                             empty="No static routes.",
                             export_filename=f"pa_vr_{detail['name']}_static_routes.csv",
-                            caption=f"{len(sr)} IPv4 routes",
+                            caption=f"{len(sr)} IPv4 routes · Highlighted = Path Monitored ({mon_count})",
                         )
                     elif vr_sub == "BGP":
                         bgp = detail.get("bgp", {})
@@ -324,20 +324,25 @@ def render_pa_network(parser: PaloNetworkParser):
             if not profiles:
                 st.info("No QoS profiles.")
             else:
+                qos_colors = {
+                    "Real-Time": pal["row_disabled_bg"],
+                    "High": "#3d2f18" if is_dark else "#fef3e2",
+                    "Medium": "#193524" if is_dark else "#e8f8f0",
+                }
+                render_color_legend(list(qos_colors.items()), align="flex-start")
+                st.markdown("<div style='margin-bottom:6px'></div>", unsafe_allow_html=True)
+
                 for prof in profiles:
                     with st.expander(f"**{prof['name']}**"):
 
                         def _hl_qos(row):
                             pri = str(row.get("Priority", "")).lower()
                             if pri == "real-time":
-                                style = f"background-color:{pal['row_disabled_bg']};color:{pal['text']}"
-                                return [style] * len(row)
+                                return [f"background-color:{qos_colors['Real-Time']};color:{pal['text']}"] * len(row)
                             if pri == "high":
-                                style = f"background-color:#3d2f18;color:{pal['text']}" if is_dark else "background-color:#fef3e2;color:#1c1829"
-                                return [style] * len(row)
+                                return [f"background-color:{qos_colors['High']};color:{pal['text']}"] * len(row)
                             if pri == "medium":
-                                style = f"background-color:#193524;color:{pal['text']}" if is_dark else "background-color:#e8f8f0;color:#1c1829"
-                                return [style] * len(row)
+                                return [f"background-color:{qos_colors['Medium']};color:{pal['text']}"] * len(row)
                             return [""] * len(row)
 
                         if prof["classes"]:
@@ -421,3 +426,87 @@ def render_pa_network(parser: PaloNetworkParser):
             empty="No SD-WAN interface profiles.",
             export_filename="pa_sdwan_interface_profiles.csv",
         )
+
+    # ── IKE & IPSec Profiles (focused VPN view) ───────────────
+    elif tab == "IKE & IPSec Profiles":
+        vpn_np_specs = {
+            "IKE Gateways": (
+                "get_ike_gateways",
+                "pa_vpn_ike_gw",
+                "pa_ike_gateways.csv",
+                "No IKE gateways.",
+            ),
+            "IKE Crypto": (
+                "get_ike_crypto_profiles",
+                "pa_vpn_ike_c",
+                "pa_ike_crypto.csv",
+                "No IKE crypto profiles.",
+            ),
+            "IPSec Crypto": (
+                "get_ipsec_crypto_profiles",
+                "pa_vpn_ipsec_c",
+                "pa_ipsec_crypto.csv",
+                "No IPSec crypto profiles.",
+            ),
+            "GP-IPSec Crypto": (
+                "get_gp_ipsec_crypto",
+                "pa_vpn_gp_ipsec_c",
+                "pa_gp_ipsec_crypto.csv",
+                "No GP IPSec crypto profiles.",
+            ),
+        }
+        vpn_np_tab = lazy_tabs(list(vpn_np_specs), key="pa_vpn_np_sub")
+        meth, key, fname, empty = vpn_np_specs[vpn_np_tab]
+        _show(getattr(parser, meth)(), key=key, empty=empty, export_filename=fname)
+
+
+def render_pa_network(parser: PaloNetworkParser):
+    tab = lazy_tabs(
+        [
+            "Interfaces",
+            "Zones",
+            "VLANs",
+            "Virtual Wires",
+            "Virtual Router",
+            "IPSec & GRE Tunnels",
+            "DHCP",
+            "DNS Proxy",
+            "GlobalProtect",
+            "QoS",
+            "Network Profiles",
+            "SD-WAN Profiles",
+        ],
+        key="pa_net_tab",
+    )
+    _render_pa_net_tab(parser, tab)
+
+
+def render_pa_interfaces_section(parser: PaloNetworkParser) -> None:
+    tab = lazy_tabs(
+        ["Interfaces", "Zones", "VLANs", "Virtual Wires"],
+        key="pa_intf_top_tab",
+    )
+    _render_pa_net_tab(parser, tab)
+
+
+def render_pa_network_unified(parser: PaloNetworkParser) -> None:
+    tab = lazy_tabs(
+        [
+            "Virtual Router",
+            "DHCP",
+            "DNS Proxy",
+            "QoS",
+            "SD-WAN Profiles",
+            "Network Profiles",
+        ],
+        key="pa_net_unified_tab",
+    )
+    _render_pa_net_tab(parser, tab)
+
+
+def render_pa_vpn_section(parser: PaloNetworkParser) -> None:
+    tab = lazy_tabs(
+        ["IPSec & GRE Tunnels", "GlobalProtect", "IKE & IPSec Profiles"],
+        key="pa_vpn_top_tab",
+    )
+    _render_pa_net_tab(parser, tab)

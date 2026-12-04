@@ -176,14 +176,14 @@ def render_pa_objects(parser: PaloObjectsParser):
 
     # ── GlobalProtect HIP ─────────────────────────────────────────
     elif tab == "GlobalProtect HIP":
-        st.markdown("##### HIP Objects")
+        render_section_heading("HIP Objects")
         _show(
             parser.get_hip_objects(),
             key="pa_hip_objects",
             empty="No HIP objects configured.",
             export_filename="pa_hip_objects.csv",
         )
-        st.markdown("##### HIP Profiles")
+        render_section_heading("HIP Profiles")
         _show(
             parser.get_hip_profiles(),
             key="pa_hip_profiles",
@@ -253,7 +253,7 @@ def render_pa_objects(parser: PaloObjectsParser):
     elif tab == "Security Profiles":
         pg_rows = parser.get_security_profile_groups()
         if pg_rows:
-            st.markdown("##### Profile Groups")
+            render_section_heading("Profile Groups")
             for row in pg_rows:
                 with st.expander(f"**{row['Name']}**"):
                     perm_cols = [k for k in row if k != "Name"]
@@ -285,7 +285,12 @@ def render_pa_objects(parser: PaloObjectsParser):
         )
 
         if sp_tab == "Antivirus":
-            _show(parser.get_av_profiles(), "No custom antivirus profiles.")
+            _show(
+                parser.get_av_profiles(),
+                key="pa_sp_av",
+                empty="No custom antivirus profiles.",
+                export_filename="pa_antivirus_profiles.csv",
+            )
 
         elif sp_tab == "Anti-Spyware":
             rows = parser.get_spyware_profiles()
@@ -300,10 +305,11 @@ def render_pa_objects(parser: PaloObjectsParser):
                         return [_row_tone("warn")] * len(row)
                     return [""] * len(row)
 
-                st.dataframe(
-                    df.style.apply(hl_sev, axis=1),
-                    width="stretch",
-                    hide_index=True,
+                st_table(
+                    df,
+                    key="pa_sp_spyware",
+                    style_fn=hl_sev,
+                    export_filename="pa_antispyware_profiles.csv",
                 )
             else:
                 st.info("No custom anti-spyware profiles.")
@@ -321,10 +327,11 @@ def render_pa_objects(parser: PaloObjectsParser):
                         return [_row_tone("warn")] * len(row)
                     return [""] * len(row)
 
-                st.dataframe(
-                    df.style.apply(hl_vuln, axis=1),
-                    width="stretch",
-                    hide_index=True,
+                st_table(
+                    df,
+                    key="pa_sp_vuln",
+                    style_fn=hl_vuln,
+                    export_filename="pa_vulnerability_profiles.csv",
                 )
             else:
                 st.info("No custom vulnerability profiles.")
@@ -341,8 +348,9 @@ def render_pa_objects(parser: PaloObjectsParser):
                 )
                 prof = next((p for p in url_profiles if p["name"] == selected), None)
                 if prof:
-                    st.markdown(
-                        f"**Profile: `{selected}`** — {len(prof['categories'])} categories"
+                    render_section_heading(
+                        f"Profile: {selected}",
+                        f"{len(prof['categories'])} categories",
                     )
                     cats = prof["categories"]
                     if cats:
@@ -358,36 +366,46 @@ def render_pa_objects(parser: PaloObjectsParser):
                                 return [_row_tone("allow")] * len(row)
                             return [""] * len(row)
 
-                        st.dataframe(
-                            df.style.apply(hl_cat, axis=1),
-                            width="stretch",
-                            hide_index=True,
+                        st_table(
+                            df,
+                            key=f"pa_sp_url_{selected}",
+                            style_fn=hl_cat,
+                            export_filename=f"pa_url_filtering_{selected}.csv",
                         )
                     else:
                         st.info("No category overrides configured.")
 
         elif sp_tab == "File Blocking":
             _show(
-                parser.get_file_blocking_profiles(), "No custom file blocking profiles."
+                parser.get_file_blocking_profiles(),
+                key="pa_sp_file_blocking",
+                empty="No custom file blocking profiles.",
+                export_filename="pa_file_blocking_profiles.csv",
             )
 
         elif sp_tab == "WildFire":
-            _show(parser.get_wildfire_profiles(), "No custom WildFire profiles.")
+            _show(
+                parser.get_wildfire_profiles(),
+                key="pa_sp_wildfire",
+                empty="No custom WildFire profiles.",
+                export_filename="pa_wildfire_profiles.csv",
+            )
 
         elif sp_tab == "Data Filtering":
             _show(
                 parser.get_data_filtering_profiles(),
-                "No custom data filtering profiles.",
+                key="pa_sp_data_filtering",
+                empty="No custom data filtering profiles.",
+                export_filename="pa_data_filtering_profiles.csv",
             )
 
         elif sp_tab == "DoS Protection":
-            rows = parser.get_dos_protection_profiles()
-            if rows:
-                st.dataframe(
-                    pd.DataFrame(rows), width="stretch", hide_index=True
-                )
-            else:
-                st.info("No custom DoS protection profiles.")
+            _show(
+                parser.get_dos_protection_profiles(),
+                key="pa_sp_dos",
+                empty="No custom DoS protection profiles.",
+                export_filename="pa_dos_protection_profiles.csv",
+            )
 
     # ── Log Forwarding ────────────────────────────────────────────
     elif tab == "Log Forwarding":
@@ -405,13 +423,13 @@ def render_pa_objects(parser: PaloObjectsParser):
 
     # ── Authentication ────────────────────────────────────────────
     elif tab == "Authentication":
-        st.markdown("##### Authentication Profiles")
+        render_section_heading("Authentication Profiles")
         _show(
             parser.get_auth_profiles(),
             key="pa_auth_profiles",
             export_filename="pa_auth_profiles.csv",
         )
-        st.markdown("##### Authentication Sequences")
+        render_section_heading("Authentication Sequences")
         _show(
             parser.get_auth_sequences(),
             key="pa_auth_sequences",
@@ -486,10 +504,11 @@ def render_pa_objects(parser: PaloObjectsParser):
                         return [_row_tone("purple")] * len(row)
                     return [""] * len(row)
 
-                st.dataframe(
-                    df.style.apply(hl_dist, axis=1),
-                    width="stretch",
-                    hide_index=True,
+                st_table(
+                    df,
+                    key="pa_sdwan_traffic_dist",
+                    style_fn=hl_dist,
+                    export_filename="pa_sdwan_traffic_dist.csv",
                 )
             else:
                 st.info("No traffic distribution profiles configured.")
@@ -520,12 +539,13 @@ def render_pa_objects(parser: PaloObjectsParser):
                     return [_row_tone("warn")] * len(row)
                 return [""] * len(row)
 
+            one_time = sum(1 for r in rows if str(r.get("Recurrence", "")).lower() == "one-time")
             st_table(
                 df,
                 key="pa_schedules",
                 style_fn=hl_sched,
                 export_filename="pa_schedules.csv",
-                caption=f"Total: {len(rows)} schedules",
+                caption=f"Total: {len(rows)} schedules · Highlighted = one-time ({one_time})",
             )
         else:
             st.info("No schedules configured.")

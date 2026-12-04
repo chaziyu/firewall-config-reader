@@ -1,10 +1,40 @@
+# Python environments & caches
 .venv/
 venv/
-build/
-dist/
+.ci-venv/
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Build & CI artifacts
+build/
+dist/
+build_version.txt
+startup-*.txt
+*.exe
+
+# Local secrets & IDE / OS files
+.env
+.env.*
 .vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Firewall configs, TSF archives & diagnostic captures
 *.conf
 *.xml
+*.zip
+*.tar
+*.tgz
+*.tar.gz
+*.gz
+*.log
+*.pcap
+*.pcapng
 

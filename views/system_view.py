@@ -14,6 +14,9 @@ from views.ui_theme import (
     get_theme_mode,
     lazy_tabs,
     render_badge,
+    render_kv,
+    render_section_heading,
+    render_status_card,
     render_toggle,
 )
 
@@ -56,20 +59,10 @@ def _scope_selector(current_scope):
         )
 
 
-def render_system(parser):
-    tab = lazy_tabs(
-        [
-            "Administrators",
-            "Admin Profiles",
-            "Settings",
-            "HA",
-            "SNMP",
-        ],
-        key="fg_sys_tab",
-    )
-
+def _render_sys_tab(parser, tab: str) -> None:
     # ── Administrators — uses st_table ────────────────────────
     if tab == "Administrators":
+        render_section_heading("Administrators")
         rows = parser.parse_admins()
         if not rows:
             st.info("No administrators configured.")
@@ -136,6 +129,7 @@ def render_system(parser):
 
     # ── Settings ──────────────────────────────────────────────
     elif tab == "Settings":
+        render_section_heading("System Settings")
         s = parser.parse_system_settings()
         if not s:
             st.info("No system settings found.")
@@ -167,60 +161,58 @@ def render_system(parser):
 
     # ── HA ────────────────────────────────────────────────────
     elif tab == "HA":
+        render_section_heading("High Availability")
         ha = parser.get_ha_config()
 
         if not ha.get("enabled"):
-            st.info("ℹ️ HA is not configured (Standalone mode).")
-
+            render_status_card("Not Enabled", "Standalone mode", tone="neutral")
         else:
+            mode_label = str(ha.get("mode", "Enabled"))
+            tone = "allow" if "passive" in mode_label.lower() else "info"
+            pickup_on = str(ha.get("session_pickup", "disable")).lower() == "enable"
+            render_status_card(
+                mode_label,
+                f"Group Name: {ha.get('group_name', '-')}",
+                tone=tone,
+            )
             c1, c2, c3, c4 = st.columns(4)
-            c1.metric("Mode", ha.get("mode", "-"))
+            c1.metric("Mode", mode_label)
             c2.metric("Group Name", ha.get("group_name", "-"))
             c3.metric("Priority", ha.get("priority", "-"))
-            c4.metric(
-                "Session Pickup",
-                "🟢 ON" if ha.get("session_pickup") == "enable" else "⚪ OFF",
-            )
+            c4.metric("Session Pickup", "Enabled" if pickup_on else "Disabled")
 
             st.divider()
-
             _toggle("Override", ha.get("override", "disable"))
 
-            st.subheader("Heartbeat Interfaces")
-
-            if ha.get("heartbeat_interfaces"):
-                st.write(", ".join(ha["heartbeat_interfaces"]))
-            else:
-                st.write("")
-
-            st.subheader("Monitor Interfaces")
-
-            if ha.get("monitor_interfaces"):
-                st.write(", ".join(ha["monitor_interfaces"]))
-            else:
-                st.write("")
+            render_section_heading("HA Interfaces")
+            hb = ", ".join(ha.get("heartbeat_interfaces") or []) or "None"
+            mon = ", ".join(ha.get("monitor_interfaces") or []) or "None"
+            render_kv("Heartbeat Interfaces", hb)
+            render_kv("Monitor Interfaces", mon)
 
             st.divider()
-
-            st.subheader("Management Interface Reservation")
-
+            render_section_heading("Management Interface Reservation")
             _toggle("HA Management", ha.get("ha_mgmt_status", "disable"))
 
             if ha.get("ha_mgmt_status") == "enable":
-
-                for m in ha.get("ha_mgmt_interfaces", []):
-
-                    st.markdown(f"""
-    **Interface:** {m['interface']}
-
-    **Gateway:** {m['gateway']}
-
-    **Destination Subnet:** {m['destination']}
-    """)
-                    st.divider()
+                mgmt_rows = [
+                    {
+                        "Interface": m.get("interface", "-"),
+                        "Gateway": m.get("gateway", "-"),
+                        "Destination Subnet": m.get("destination", "-"),
+                    }
+                    for m in ha.get("ha_mgmt_interfaces", [])
+                ]
+                if mgmt_rows:
+                    st_table(
+                        mgmt_rows,
+                        key="fg_ha_mgmt_ifaces",
+                        export_filename="fg_ha_mgmt_interfaces.csv",
+                    )
 
     # ── SNMP ──────────────────────────────────────────────────
     elif tab == "SNMP":
+        render_section_heading("SNMP")
         try:
             snmp = parser.parse_snmp()
         except AttributeError:
@@ -233,7 +225,7 @@ def render_system(parser):
             c2.metric("Sys Location", snmp.get("location", "-"))
             communities = snmp.get("communities", [])
             if communities:
-                st.markdown("**Communities**")
+                render_section_heading("Communities")
                 st_table(
                     communities,
                     key="fg_snmp_communities",
@@ -241,7 +233,47 @@ def render_system(parser):
                 )
             users = snmp.get("users", [])
             if users:
-                st.markdown("**SNMPv3 Users**")
+                render_section_heading("SNMPv3 Users")
                 st_table(
                     users, key="fg_snmpv3_users", export_filename="fg_snmpv3_users.csv"
                 )
+
+    elif tab == "Log Settings":
+        from views.log_settings_view import _log_settings_tab
+
+        _log_settings_tab(parser)
+
+    elif tab == "Threat Weight":
+        from views.log_settings_view import _threat_weight_tab
+
+        _threat_weight_tab(parser)
+
+
+def render_system(parser):
+    tab = lazy_tabs(
+        [
+            "Administrators",
+            "Admin Profiles",
+            "Settings",
+            "HA",
+            "SNMP",
+        ],
+        key="fg_sys_tab",
+    )
+    _render_sys_tab(parser, tab)
+
+
+def render_fg_system_logging(parser):
+    tab = lazy_tabs(
+        [
+            "Administrators",
+            "Admin Profiles",
+            "Settings",
+            "HA",
+            "SNMP",
+            "Log Settings",
+            "Threat Weight",
+        ],
+        key="fg_sys_log_tab",
+    )
+    _render_sys_tab(parser, tab)

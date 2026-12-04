@@ -2,111 +2,97 @@
 setlocal EnableExtensions
 
 for %%I in ("%~dp0..") do set "REPO_ROOT=%%~fI"
-if not defined PY_VER set "PY_VER=3.12.10"
-for /f "tokens=1,2 delims=." %%A in ("%PY_VER%") do set "PY_MM=%%A%%B"
-
-set "BUILD_DIR=%REPO_ROOT%\build\windows_embed"
-set "PY_DIR=%BUILD_DIR%\python"
-set "APP_DIR=%BUILD_DIR%\app"
-set "CACHE_DIR=%REPO_ROOT%\build\cache"
 set "DIST_DIR=%REPO_ROOT%\dist"
+set "ONEDIR_DIST=%REPO_ROOT%\build\pyinstaller_onedir"
+set "ONEDIR_WORK=%REPO_ROOT%\build\pyinstaller_work_onedir"
 
-set "EMBED_ZIP=python-%PY_VER%-embed-amd64.zip"
-set "EMBED_URL=https://www.python.org/ftp/python/%PY_VER%/%EMBED_ZIP%"
-set "GET_PIP_URL=https://bootstrap.pypa.io/get-pip.py"
+echo [1/3] Preparing build directories and Python environment...
+if not exist "%DIST_DIR%" mkdir "%DIST_DIR%"
 
-echo [1/6] Preparing build directories...
-if exist "%BUILD_DIR%" rmdir /s /q "%BUILD_DIR%"
-mkdir "%PY_DIR%" "%APP_DIR%" "%CACHE_DIR%" "%DIST_DIR%" 2>nul
+set "PY_EXE=%REPO_ROOT%\venv\Scripts\python.exe"
+if not exist "%PY_EXE%" set "PY_EXE=python"
 
-echo [2/6] Downloading Windows Embeddable Python %PY_VER%...
-if not exist "%CACHE_DIR%\%EMBED_ZIP%" (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -UseBasicParsing -Uri '%EMBED_URL%' -OutFile '%CACHE_DIR%\%EMBED_ZIP%'"
+"%PY_EXE%" -c "import PyInstaller, webview" >nul 2>&1
+if errorlevel 1 (
+    echo Build dependencies missing in %PY_EXE%; installing requirements-build.txt...
+    "%PY_EXE%" -m pip install -r "%REPO_ROOT%\requirements-build.txt"
     if errorlevel 1 (
-        echo [ERROR] Failed to download %EMBED_URL%
+        echo [ERROR] Failed to install build dependencies from requirements-build.txt.
         exit /b 1
     )
 )
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -Force -Path '%CACHE_DIR%\%EMBED_ZIP%' -DestinationPath '%PY_DIR%'"
+
+set "PYINSTALLER_ARGS=--noconfirm --clean --windowed --name FirewallConfigReader --icon "assets\app_icon.ico" --hidden-import desktop_updates --collect-all streamlit --recursive-copy-metadata streamlit --collect-all uvicorn --collect-all starlette --collect-all anyio --collect-all websockets --collect-all httptools --collect-data altair --collect-all openpyxl --collect-all reportlab --collect-all docx --collect-all parsers --collect-all tsf --collect-all utils --collect-all views --collect-all webview --collect-all pythonnet --collect-all clr_loader --exclude-module pandas.tests --exclude-module pyarrow.tests --exclude-module pytest --exclude-module pydeck --exclude-module matplotlib --exclude-module scipy --exclude-module IPython --add-data "app.py;." --add-data "parsers;parsers" --add-data "tsf;tsf" --add-data "utils;utils" --add-data "views;views" --add-data "assets;assets" --add-data ".streamlit;.streamlit""
+if exist "%REPO_ROOT%\build_version.txt" set "PYINSTALLER_ARGS=%PYINSTALLER_ARGS% --add-data "build_version.txt;.""
+
+pushd "%REPO_ROOT%"
+
+echo [2/3] Building PyInstaller --onedir bundle...
+"%PY_EXE%" -m PyInstaller %PYINSTALLER_ARGS% --onedir --distpath "%ONEDIR_DIST%" --workpath "%ONEDIR_WORK%" windows_desktop_launcher.py
 if errorlevel 1 (
-    echo [ERROR] Failed to extract %EMBED_ZIP%
+    popd
+    echo [ERROR] PyInstaller --onedir build failed.
     exit /b 1
 )
 
-echo [3/6] Configuring python%PY_MM%._pth for site-packages and app directory...
-set "PTH_FILE=%PY_DIR%\python%PY_MM%._pth"
-if not exist "%PTH_FILE%" (
-    echo [ERROR] Expected %PTH_FILE% not found.
-    exit /b 1
-)
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$c = Get-Content '%PTH_FILE%'; $c = $c -replace '^#\s*import site','import site'; if ($c -notcontains '..\app') { $c = @('..\app') + $c }; Set-Content -Path '%PTH_FILE%' -Value $c -Encoding ASCII"
-if errorlevel 1 exit /b 1
+echo [3/3] Compiling Inno Setup installer directly...
+call :find_iscc
+if defined ISCC_EXE goto :run_iscc
 
-echo [4/6] Bootstrapping pip and installing requirements.txt...
-if not exist "%CACHE_DIR%\get-pip.py" (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -UseBasicParsing -Uri '%GET_PIP_URL%' -OutFile '%CACHE_DIR%\get-pip.py'"
-    if errorlevel 1 (
-        echo [ERROR] Failed to download get-pip.py
-        exit /b 1
-    )
-)
-"%PY_DIR%\python.exe" "%CACHE_DIR%\get-pip.py" --no-warn-script-location
-if errorlevel 1 exit /b 1
+where winget.exe >nul 2>&1
+if errorlevel 1 goto :missing_iscc
 
-"%PY_DIR%\python.exe" -m pip install --no-warn-script-location -r "%REPO_ROOT%\requirements.txt"
+echo Inno Setup 6 ^(ISCC.exe^) not found; installing silently via winget...
+winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements --accept-source-agreements
+call :find_iscc
+if defined ISCC_EXE goto :run_iscc
+
+:missing_iscc
+popd
+echo [ERROR] Inno Setup 6 ^(ISCC.exe^) not found and could not be installed automatically.
+echo         Install Inno Setup 6 ^(https://jrsoftware.org/isdl.php^) and re-run this script.
+exit /b 1
+
+:run_iscc
+echo Using Inno Setup compiler: "%ISCC_EXE%"
+"%ISCC_EXE%" "%REPO_ROOT%\installer\FirewallConfigReader.iss"
 if errorlevel 1 (
-    echo [ERROR] Failed to install requirements.txt into embedded Python.
+    popd
+    echo [ERROR] Inno Setup compilation failed.
     exit /b 1
 )
+echo [DONE] Installer created at "%DIST_DIR%\FirewallConfigReader-Setup.exe"
+echo [DONE] Portable onedir folder available at "%ONEDIR_DIST%\FirewallConfigReader\"
 
-echo [5/6] Copying application files into %APP_DIR%...
-copy /y "%REPO_ROOT%\app.py" "%APP_DIR%\" >nul
-copy /y "%REPO_ROOT%\windows_desktop_launcher.py" "%APP_DIR%\" >nul
-if exist "%REPO_ROOT%\desktop_updates.py" copy /y "%REPO_ROOT%\desktop_updates.py" "%APP_DIR%\" >nul
-if exist "%REPO_ROOT%\build_version.txt" copy /y "%REPO_ROOT%\build_version.txt" "%APP_DIR%\" >nul
-copy /y "%REPO_ROOT%\installer\LaunchFirewallConfigReader.bat" "%BUILD_DIR%\" >nul
+popd
+endlocal
+exit /b 0
 
-for %%D in (.streamlit assets parsers tsf utils views) do (
-    if exist "%REPO_ROOT%\%%D" (
-        robocopy "%REPO_ROOT%\%%D" "%APP_DIR%\%%D" /E /XD __pycache__ .pytest_cache /NFL /NDL /NJH /NJS >nul
-        if errorlevel 8 (
-            echo [ERROR] Failed to copy directory %%D
-            exit /b 1
-        )
-    )
-)
-
-echo Verifying embedded imports...
-"%PY_DIR%\python.exe" -c "import streamlit, pandas, pyarrow, openpyxl, docx, reportlab, utils.user_settings"
-if errorlevel 1 (
-    echo [ERROR] Embedded Python import verification failed.
-    exit /b 1
-)
-
-echo [6/6] Building Inno Setup installer...
+:find_iscc
 set "ISCC_EXE="
 for %%P in (
     "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
     "%ProgramFiles%\Inno Setup 6\ISCC.exe"
     "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 ) do (
-    if not defined ISCC_EXE if exist %%P set "ISCC_EXE=%%~P"
+    if not defined ISCC_EXE if exist "%%~P" set "ISCC_EXE=%%~P"
 )
-if not defined ISCC_EXE (
-    where ISCC.exe >nul 2>&1
-    if not errorlevel 1 set "ISCC_EXE=ISCC.exe"
-)
+if defined ISCC_EXE exit /b 0
 
-if defined ISCC_EXE (
-    "%ISCC_EXE%" "%REPO_ROOT%\installer\FirewallConfigReader.iss"
-    if errorlevel 1 (
-        echo [ERROR] Inno Setup compilation failed.
-        exit /b 1
-    )
-    echo [DONE] Installer created in "%DIST_DIR%\FirewallConfigReader-Setup.exe"
-) else (
-    echo [INFO] Portable embedded bundle built at "%BUILD_DIR%".
-    echo [INFO] Inno Setup 6 ^(ISCC.exe^) was not found; install Inno Setup 6 and run:
-    echo        ISCC.exe "%REPO_ROOT%\installer\FirewallConfigReader.iss"
+for /f "delims=" %%W in ('where ISCC.exe 2^>nul') do (
+    if not defined ISCC_EXE set "ISCC_EXE=%%~fW"
 )
-endlocal
+if defined ISCC_EXE exit /b 0
+
+for %%R in (
+    "HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1"
+    "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1"
+    "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1"
+) do (
+    if not defined ISCC_EXE (
+        for /f "tokens=2,*" %%A in ('reg query "%%~R" /v InstallLocation 2^>nul ^| find /I "InstallLocation"') do (
+            if exist "%%~B\ISCC.exe" set "ISCC_EXE=%%~B\ISCC.exe"
+        )
+    )
+)
+exit /b 0

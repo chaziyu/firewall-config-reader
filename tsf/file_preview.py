@@ -25,8 +25,10 @@ from pathlib import Path
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 
-MAX_READ_BYTES = 10 * 1024 * 1024  # 10 MB hard read cap per file
 LINES_PER_PAGE = 500  # lines shown per paginated page
+BINARY_DETECT_BYTES = 8192  # bytes sampled for binary detection
+_SCAN_CHUNK_BYTES = 1024 * 1024  # 1 MB chunk size for offset indexing
+_MAX_PAGE_READ_BYTES = 10 * 1024 * 1024  # per-page read safety cap
 
 # Extensions we will attempt to render as text
 VIEWABLE_EXTENSIONS: set[str] = {
@@ -65,17 +67,36 @@ BINARY_DETECT_BYTES = 8192  # bytes sampled for binary detection
 class PreviewResult:
     success: bool
     is_binary: bool = False
-    truncated: bool = False  # True when file was cut at MAX_READ_BYTES
+    truncated: bool = False
     total_lines: int = 0
     total_pages: int = 0
     pages: list[list[tuple[int, str]]] = field(default_factory=list)
-    # Each page is a list of (line_number, line_text) tuples, 1-based.
     error: str = ""
     file_size_bytes: int = 0
     encoding: str = "utf-8"
+    file_path: Path | None = None
+    lines_per_page: int = LINES_PER_PAGE
+    page_offsets: list[int] = field(default_factory=list)
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
+
+
+def _detect_encoding(sample: bytes) -> str:
+    """Detect UTF-8 vs Latin-1 from a header sample, tolerating split trailing multibyte chars."""
+    if not sample:
+        return "utf-8"
+    try:
+        sample.decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError as exc:
+        if exc.start >= max(0, len(sample) - 4):
+            try:
+                sample[: exc.start].decode("utf-8")
+                return "utf-8"
+            except UnicodeDecodeError:
+                pass
+        return "latin-1"
 
 
 def preview_file(
@@ -83,11 +104,10 @@ def preview_file(
     lines_per_page: int = LINES_PER_PAGE,
 ) -> PreviewResult:
     """
-    Read abs_path safely and return a PreviewResult.
+    Index page byte offsets for abs_path without truncating large text files.
 
     Always safe to call — never raises; errors are captured in result.error.
     """
-    # ── Extension check ───────────────────────────────────────────────────
     ext = abs_path.suffix.lower()
     if ext and ext not in VIEWABLE_EXTENSIONS:
         return PreviewResult(
@@ -97,77 +117,135 @@ def preview_file(
             file_size_bytes=_safe_size(abs_path),
         )
 
-    # ── Read bytes ────────────────────────────────────────────────────────
     try:
         file_size = abs_path.stat().st_size
     except OSError as exc:
         return PreviewResult(success=False, error=f"Cannot stat file: {exc}")
 
     try:
-        raw = abs_path.read_bytes()
+        with abs_path.open("rb") as f:
+            sample = f.read(BINARY_DETECT_BYTES)
+            if _is_binary(sample):
+                return PreviewResult(
+                    success=False,
+                    is_binary=True,
+                    error="This file type cannot be previewed.",
+                    file_size_bytes=file_size,
+                )
+
+            encoding = _detect_encoding(sample)
+            lpp = max(1, lines_per_page)
+            page_offsets: list[int] = [0]
+            total_lines = 0
+
+            if file_size > 0:
+                f.seek(0)
+                offset = 0
+                lines_seen = 0
+                last_byte = b""
+                while True:
+                    chunk = f.read(_SCAN_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    last_byte = chunk[-1:]
+                    pos = 0
+                    while True:
+                        nl_idx = chunk.find(b"\n", pos)
+                        if nl_idx == -1:
+                            break
+                        lines_seen += 1
+                        next_off = offset + nl_idx + 1
+                        if lines_seen % lpp == 0 and next_off < file_size:
+                            page_offsets.append(next_off)
+                        pos = nl_idx + 1
+                    offset += len(chunk)
+                if last_byte and last_byte != b"\n":
+                    lines_seen += 1
+                total_lines = lines_seen
     except OSError as exc:
         return PreviewResult(
             success=False, error=f"Cannot read file: {exc}", file_size_bytes=file_size
         )
 
-    truncated = False
-    if len(raw) > MAX_READ_BYTES:
-        raw = raw[:MAX_READ_BYTES]
-        truncated = True
-
-    # ── Binary detection ──────────────────────────────────────────────────
-    if _is_binary(raw):
-        return PreviewResult(
-            success=False,
-            is_binary=True,
-            error="This file type cannot be previewed.",
-            file_size_bytes=file_size,
-        )
-
-    # ── Decode ────────────────────────────────────────────────────────────
-    encoding = "utf-8"
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        try:
-            text = raw.decode("latin-1")
-            encoding = "latin-1"
-        except UnicodeDecodeError:
-            text = raw.decode("utf-8", errors="replace")
-            encoding = "utf-8 (lossy)"
-
-    # ── Split into lines ──────────────────────────────────────────────────
-    all_lines: list[tuple[int, str]] = [
-        (i + 1, line) for i, line in enumerate(text.splitlines())
-    ]
-    total_lines = len(all_lines)
-
-    # ── Paginate ──────────────────────────────────────────────────────────
-    pages: list[list[tuple[int, str]]] = []
-    lpp = max(1, lines_per_page)
-    for start in range(0, max(1, total_lines), lpp):
-        pages.append(all_lines[start : start + lpp])
-
-    if not pages:
-        pages = [[]]  # always at least one page (empty file)
-
     return PreviewResult(
         success=True,
-        truncated=truncated,
+        truncated=False,
         total_lines=total_lines,
-        total_pages=len(pages),
-        pages=pages,
+        total_pages=max(1, len(page_offsets)),
+        pages=[],
         file_size_bytes=file_size,
         encoding=encoding,
+        file_path=abs_path,
+        lines_per_page=lpp,
+        page_offsets=page_offsets,
     )
+
+
+def read_page(result: PreviewResult, page_idx: int) -> list[tuple[int, str]]:
+    """Read and decode a single page of lines from disk using recorded byte offsets."""
+    if not result.success:
+        return []
+    page_idx = max(0, min(result.total_pages - 1, page_idx))
+    if result.pages:
+        return result.pages[page_idx]
+    if result.file_path is None or not result.page_offsets:
+        return []
+
+    start_off = result.page_offsets[page_idx]
+    if page_idx + 1 < len(result.page_offsets):
+        byte_len = min(_MAX_PAGE_READ_BYTES, result.page_offsets[page_idx + 1] - start_off)
+    else:
+        byte_len = _MAX_PAGE_READ_BYTES
+
+    try:
+        with result.file_path.open("rb") as f:
+            f.seek(start_off)
+            raw = f.read(byte_len)
+    except OSError:
+        return []
+
+    text = raw.decode(result.encoding, errors="replace")
+    lines = text.splitlines()
+    start_ln = page_idx * max(1, result.lines_per_page) + 1
+    return [(start_ln + i, line) for i, line in enumerate(lines[: result.lines_per_page])]
 
 
 def page_containing_line(result: PreviewResult, line_number: int) -> int:
     """Return the 0-based page index that contains the given 1-based line."""
-    for page_idx, page in enumerate(result.pages):
-        if any(ln == line_number for ln, _ in page):
-            return page_idx
-    return 0
+    if result.total_pages <= 1:
+        return 0
+    lpp = max(1, result.lines_per_page)
+    return max(0, min(result.total_pages - 1, (max(1, line_number) - 1) // lpp))
+
+
+def search_in_file(
+    result: PreviewResult,
+    query: str,
+    max_matches: int = 200,
+) -> list[tuple[int, str]]:
+    """Stream-search the full file on disk and return [(line_number, stripped_text), ...]."""
+    if not result.success or not query or result.file_path is None or max_matches <= 0:
+        return []
+
+    q_lower = query.lower()
+    q_ascii = q_lower.encode("ascii") if q_lower.isascii() else None
+    matches: list[tuple[int, str]] = []
+
+    try:
+        with result.file_path.open("rb") as f:
+            for line_no, raw_line in enumerate(f, 1):
+                if q_ascii is not None and q_ascii not in raw_line.lower():
+                    continue
+                text = raw_line.decode(result.encoding, errors="replace").rstrip("\r\n")
+                if q_ascii is None and q_lower not in text.lower():
+                    continue
+                matches.append((line_no, text.strip()))
+                if len(matches) >= max_matches:
+                    break
+    except OSError:
+        return []
+
+    return matches
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

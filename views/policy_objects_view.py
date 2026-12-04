@@ -15,7 +15,7 @@ import streamlit as st
 import pandas as pd
 import ipaddress
 from views.table_utils import st_table
-from views.ui_theme import lazy_tabs
+from views.ui_theme import get_palette, get_theme_mode, lazy_tabs, render_section_heading
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  IP / address matching helpers (self-contained so this file works standalone)
@@ -163,23 +163,13 @@ def _lbl(txt: str):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def render_policy_objects(parser):
-    tab = lazy_tabs(
-        [
-            "Firewall Policy",
-            "Proxy Policy",
-            "Auth Rules",
-            "Addresses",
-            "Services",
-            "Schedules",
-            "Virtual IPs",
-            "IP Pools",
-            "Protocol Options",
-            "Traffic Shaping",
-            "Virtual Servers",
-            "Health Check",
-        ],
-        key="fg_po_tab",
+def _render_po_tab(parser, tab: str) -> None:
+    """Render an individual Policy & Objects tab."""
+    _pal = get_palette()
+    _dis_style = (
+        f"background-color:#3d2f18;color:{_pal['text']}"
+        if get_theme_mode() == "dark"
+        else "background-color:#fff3cd;color:#1c1829"
     )
 
     # ══════════════════════════════════════════════════════════════════════
@@ -416,27 +406,20 @@ def render_policy_objects(parser):
                         )
 
         # ── Firewall Policy table ──────────────────────────────────────────
-        from views.ui_theme import get_palette, get_theme_mode
-
-        _pal = get_palette()
-        _dis_style = (
-            f"background-color:#3d2f18;color:{_pal['text']}"
-            if get_theme_mode() == "dark"
-            else "background-color:#fff3cd;color:#1c1829"
-        )
-
         def _hl_pol(row):
             if str(row.get("Status", "")).lower() == "disable":
                 return [_dis_style] * len(row)
             return [""] * len(row)
 
         if rows:
+            en = sum(1 for r in rows if str(r.get("Status", "")).lower() != "disable")
+            dis = len(rows) - en
             st_table(
                 rows,
                 key="fg_fw_policies",
                 style_fn=_hl_pol,
                 export_filename="fg_firewall_policies.csv",
-                caption=f"{len(rows)} policies",
+                caption=f"{len(rows)} policies · ✅ {en} active · 🔴 {dis} disabled",
             )
         else:
             st.info("No firewall policies found.")
@@ -451,18 +434,21 @@ def render_policy_objects(parser):
             return [""] * len(row)
 
         if rows:
+            en = sum(1 for r in rows if str(r.get("Status", "")).lower() != "disable")
+            dis = len(rows) - en
             st_table(
                 rows,
                 key="fg_proxy_pol",
                 style_fn=_hl_pp,
                 export_filename="fg_proxy_policies.csv",
+                caption=f"{len(rows)} policies · ✅ {en} active · 🔴 {dis} disabled",
             )
         else:
             st.info("No proxy policies found.")
 
     # ── Auth Rules ────────────────────────────────────────────
     elif tab == "Auth Rules":
-        st.markdown("#### Authentication Rules")
+        render_section_heading("Authentication Rules")
         rows = parser.parse_auth_rules()
         if rows:
             st_table(rows, key="fg_auth_rules", export_filename="fg_auth_rules.csv")
@@ -471,7 +457,7 @@ def render_policy_objects(parser):
 
     # ── Addresses ─────────────────────────────────────────────
     elif tab == "Addresses":
-        st.markdown("#### Addresses")
+        render_section_heading("Addresses")
         addr = parser.parse_addresses()
         addr_specs = {
             "Subnet / IP Mask": ("subnet", "subnet", "Subnet"),
@@ -506,7 +492,7 @@ def render_policy_objects(parser):
 
     # ── Services ──────────────────────────────────────────────
     elif tab == "Services":
-        st.markdown("#### Services")
+        render_section_heading("Services")
         svc_data = parser.parse_services()
         categories = svc_data.get("categories", [])
         services = svc_data.get("services", [])
@@ -525,7 +511,7 @@ def render_policy_objects(parser):
 
     # ── Schedules ─────────────────────────────────────────────
     elif tab == "Schedules":
-        st.markdown("#### Schedules")
+        render_section_heading("Schedules")
         rows = parser.parse_schedules()
         if rows:
             st_table(rows, key="fg_schedules", export_filename="fg_schedules.csv")
@@ -534,7 +520,7 @@ def render_policy_objects(parser):
 
     # ── Virtual IPs ───────────────────────────────────────────
     elif tab == "Virtual IPs":
-        st.markdown("#### Virtual IPs (NAT)")
+        render_section_heading("Virtual IPs (NAT)")
         rows = parser.parse_vip()
         if rows:
             st_table(rows, key="fg_vips", export_filename="fg_virtual_ips.csv")
@@ -543,7 +529,7 @@ def render_policy_objects(parser):
 
     # ── IP Pools ──────────────────────────────────────────────
     elif tab == "IP Pools":
-        st.markdown("#### IP Pools")
+        render_section_heading("IP Pools")
         rows = parser.parse_ip_pools()
         if rows:
             st_table(rows, key="fg_ip_pools", export_filename="fg_ip_pools.csv")
@@ -552,7 +538,7 @@ def render_policy_objects(parser):
 
     # ── Protocol Options ──────────────────────────────────────
     elif tab == "Protocol Options":
-        st.markdown("#### Protocol Options")
+        render_section_heading("Protocol Options")
         rows = parser.parse_protocol_options()
         if not rows:
             st.info("No protocol options profiles found.")
@@ -566,7 +552,7 @@ def render_policy_objects(parser):
 
     # ── Traffic Shaping ───────────────────────────────────────
     elif tab == "Traffic Shaping":
-        st.markdown("#### Traffic Shaping")
+        render_section_heading("Traffic Shaping")
         rows = parser.parse_traffic_shaping()
         if rows:
             st_table(
@@ -577,7 +563,7 @@ def render_policy_objects(parser):
 
     # ── Virtual Servers ───────────────────────────────────────
     elif tab == "Virtual Servers":
-        st.markdown("#### Virtual Servers")
+        render_section_heading("Virtual Servers")
         rows = parser.parse_virtual_servers()
         if rows:
             st_table(rows, key="fg_vservers", export_filename="fg_virtual_servers.csv")
@@ -586,7 +572,7 @@ def render_policy_objects(parser):
 
     # ── Health Check ──────────────────────────────────────────
     elif tab == "Health Check":
-        st.markdown("#### Health Checks (LDB Monitor)")
+        render_section_heading("Health Checks (LDB Monitor)")
         rows = parser.parse_health_check()
         if rows:
             st_table(
@@ -594,3 +580,60 @@ def render_policy_objects(parser):
             )
         else:
             st.info("No health check monitors found.")
+
+    elif tab == "Security Profiles":
+        from views.security_view import render_security
+
+        render_security(parser)
+
+
+def render_policy_objects(parser):
+    tab = lazy_tabs(
+        [
+            "Firewall Policy",
+            "Proxy Policy",
+            "Auth Rules",
+            "Addresses",
+            "Services",
+            "Schedules",
+            "Virtual IPs",
+            "IP Pools",
+            "Protocol Options",
+            "Traffic Shaping",
+            "Virtual Servers",
+            "Health Check",
+        ],
+        key="fg_po_tab",
+    )
+    _render_po_tab(parser, tab)
+
+
+def render_fg_policies(parser):
+    tab = lazy_tabs(
+        [
+            "Firewall Policy",
+            "Proxy Policy",
+            "Auth Rules",
+            "Virtual IPs",
+            "IP Pools",
+            "Traffic Shaping",
+            "Virtual Servers",
+            "Health Check",
+        ],
+        key="fg_policies_tab",
+    )
+    _render_po_tab(parser, tab)
+
+
+def render_fg_objects_security(parser):
+    tab = lazy_tabs(
+        [
+            "Addresses",
+            "Services",
+            "Schedules",
+            "Security Profiles",
+            "Protocol Options",
+        ],
+        key="fg_objects_sec_tab",
+    )
+    _render_po_tab(parser, tab)

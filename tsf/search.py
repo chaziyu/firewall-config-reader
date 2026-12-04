@@ -24,6 +24,7 @@ from tsf.indexer import (
     IndexState,
     FileEntry,
     ContentMatch,
+    MAX_CONTENT_FILE_BYTES,
     search_filenames,
     search_content,
 )
@@ -128,8 +129,12 @@ def content_index_status(state: IndexState) -> tuple[bool, float, str]:
     Convenience for the UI to decide whether to show a progress banner.
     """
     if state.content_ready:
-        n = len(state._content_lines)
-        return True, 1.0, f"Content index ready — {n:,} files indexed."
+        n = sum(
+            1
+            for e in state.file_index.values()
+            if e.is_text and e.size_bytes <= MAX_CONTENT_FILE_BYTES
+        )
+        return True, 1.0, f"Content search ready — {n:,} searchable files."
 
     pct = int(state.content_progress * 100)
     n = len(state._content_lines)

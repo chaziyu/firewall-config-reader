@@ -9,10 +9,13 @@ from tsf.log_review_summary import capture_summary, tunnel_summary, review_check
 from tsf.log_bundle import bundle
 from views.connection_view import render_connections
 from views.health_exports import excel_report, word_report, pdf_report
+from views.ui_theme import lazy_tabs, render_section_heading
 
 def render(state=None):
-    st.header("Diagnostic log workspace")
-    st.caption("Offline evidence review. Upload sanitized logs or select a TSF file. No inferred timezone or root cause.")
+    render_section_heading(
+        "Diagnostic log workspace",
+        "Offline evidence review. Upload sanitized logs or select a TSF file. No inferred timezone or root cause.",
+    )
     st.caption("Use authorized, sanitized logs. Remove credentials and confidential identifiers before upload.")
     root=str(state.session_root) if state else 'standalone'
     if st.session_state.get('readable_root')!=root:
@@ -60,91 +63,102 @@ def render(state=None):
         query=st.text_input("Search event or raw evidence",placeholder="Search the original log text")
     filtered=[r for r in rows if r['Category'] in chosen and r['Level'] in severity and query.casefold() in r['Text'].casefold()]
     st.caption(f"Showing {len(filtered):,} of {len(rows):,} parsed lines. VPN session pairs use the full parsed input.")
-    overview,timeline,sessions,diagnostics,connections,raw=st.tabs(["Overview","Event timeline","VPN sessions","Diagnostic findings","Connection visualization","Original evidence"])
-    with overview:
-        st.bar_chart(pd.Series([r['Category'] for r in filtered],dtype='str').value_counts())
+    tab = lazy_tabs(
+        ["Overview", "Event timeline", "VPN sessions", "Diagnostic findings", "Connection visualization", "Original evidence"],
+        key="readable_logs_tab",
+    )
+    if tab == "Overview":
+        st.bar_chart(pd.Series([r['Category'] for r in filtered], dtype='str').value_counts())
         st.caption("Categories are format/keyword hints, not confirmed diagnoses.")
-    with timeline:
-        cols=['File','Timestamp','Level','Category','Event','State','Source','Destination','Session','Trace','Line']
-        ordered=sorted(filtered,key=lambda r:(not bool(r["Timestamp"]),r["Timestamp"],r["Line"]))
-        page=st.number_input("Timeline page",min_value=1,max_value=max(1,(len(ordered)+249)//250),step=1,key="log_timeline_page")
-        st.dataframe(pd.DataFrame(ordered[(page-1)*250:page*250],columns=cols),hide_index=True,width="stretch")
+    elif tab == "Event timeline":
+        cols = ['File', 'Timestamp', 'Level', 'Category', 'Event', 'State', 'Source', 'Destination', 'Session', 'Trace', 'Line']
+        ordered = sorted(filtered, key=lambda r: (not bool(r["Timestamp"]), r["Timestamp"], r["Line"]))
+        page = st.number_input("Timeline page", min_value=1, max_value=max(1, (len(ordered) + 249) // 250), step=1, key="log_timeline_page")
+        st.dataframe(pd.DataFrame(ordered[(page - 1) * 250:page * 250], columns=cols), hide_index=True, width="stretch")
         st.caption("250 events per page. Export filtered events below for the complete selection.")
-    with sessions:
-        pairs=vpn_sessions(rows)
+    elif tab == "VPN sessions":
+        pairs = vpn_sessions(rows)
         st.caption("Completed connection pairs in the parsed file; duplicate disconnects ignored. Overlapping connections cannot be distinguished reliably.")
         if pairs:
-            st.dataframe(pairs,hide_index=True)
+            st.dataframe(pairs, hide_index=True)
             st.bar_chart(pd.DataFrame(pairs)['Seconds'])
-        else: st.info("No complete SSL VPN status pairs found.")
-    with diagnostics:
-        observed=findings(filtered)
+        else:
+            st.info("No complete SSL VPN status pairs found.")
+    elif tab == "Diagnostic findings":
+        observed = findings(filtered)
         st.caption("Explicit text indicators only. A finding is not a confirmed root cause; missing evidence is not proof of health.")
-        st.metric("Matched observations",len(observed))
+        st.metric("Matched observations", len(observed))
         if observed:
-            df=pd.DataFrame(observed)
-            st.dataframe(df.groupby(["Category","Observation"]).size().reset_index(name="Count"),hide_index=True)
-            st.dataframe(df,hide_index=True)
-            st.download_button("Export observations",csv_bytes(observed),"diagnostic_findings.csv","text/csv",on_click="ignore")
-        else: st.info("No supported diagnostic indicators matched the current filters.")
-    with st.expander("Grouped diagnostic observations"):
-        st.caption("Counts are matched log lines, not distinct incidents. Timestamps retain source clock values.")
-        grouped=summarize(filtered)
-        if grouped:
-            st.dataframe(grouped,hide_index=True)
-            st.download_button("Export grouped observations",csv_bytes(grouped),"grouped_observations.csv","text/csv",on_click="ignore")
+            df = pd.DataFrame(observed)
+            st.dataframe(df.groupby(["Category", "Observation"]).size().reset_index(name="Count"), hide_index=True)
+            st.dataframe(df, hide_index=True)
+            st.download_button("Export observations", csv_bytes(observed), "diagnostic_findings.csv", "text/csv", on_click="ignore")
         else:
-            st.info("No recognized observations in the current selection.")
-    with st.expander("Trace evidence groups"):
-        st.caption("Trace identifiers are grouped within each file only; reused identifiers may represent separate events.")
-        traces=trace_groups(filtered)
-        if traces:
-            st.dataframe(traces,hide_index=True)
-            selected_trace=st.selectbox("Trace group",range(len(traces)),format_func=lambda i:f'{traces[i]["File"]} | {traces[i]["Trace"]}')
-            group=traces[selected_trace]
-            st.dataframe([{"Line":r["Line"],"Event":r["Event"]} for r in filtered if r["File"]==group["File"] and r["Trace"]==group["Trace"]][:1000],hide_index=True)
-        else:
-            st.info("No trace identifiers found.")
-    with st.expander("VPN and service stage timeline"):
-        st.caption("Observed messages only; stages may belong to different connection attempts. No missing stage is inferred.")
-        stage_rows=stages(filtered)
-        if stage_rows:
-            stage_df=pd.DataFrame(stage_rows)
-            st.dataframe(stage_df.groupby(["Product hint","Stage","Observed message"]).size().reset_index(name="Count"),hide_index=True)
-            st.dataframe(stage_df,hide_index=True)
-            st.download_button("Export stage timeline",csv_bytes(stage_rows),"vpn_service_stages.csv","text/csv",on_click="ignore")
-        else:
-            st.info("No supported stage messages found.")
-    with st.expander("Protocol and tunnel summaries"):
-        st.caption("Counts and SA values are observed text, not a reconstructed protocol session.")
-        for label, data in [("Packet capture protocol hints",capture_summary(filtered)),("IPsec SA counters",tunnel_summary(filtered)),("Suggested investigation checks",review_checks(filtered))]:
-            st.subheader(label)
-            if data:
-                st.dataframe(data,hide_index=True)
-                st.download_button("Export "+label,csv_bytes(data),label.lower().replace(" ","_")+".csv","text/csv",on_click="ignore")
+            st.info("No supported diagnostic indicators matched the current filters.")
+        with st.expander("Grouped diagnostic observations"):
+            st.caption("Counts are matched log lines, not distinct incidents. Timestamps retain source clock values.")
+            grouped = summarize(filtered)
+            if grouped:
+                st.dataframe(grouped, hide_index=True)
+                st.download_button("Export grouped observations", csv_bytes(grouped), "grouped_observations.csv", "text/csv", on_click="ignore")
             else:
-                st.info("No matching evidence.")
-    with connections:
+                st.info("No recognized observations in the current selection.")
+        with st.expander("Trace evidence groups"):
+            st.caption("Trace identifiers are grouped within each file only; reused identifiers may represent separate events.")
+            traces = trace_groups(filtered)
+            if traces:
+                st.dataframe(traces, hide_index=True)
+                selected_trace = st.selectbox("Trace group", range(len(traces)), format_func=lambda i: f'{traces[i]["File"]} | {traces[i]["Trace"]}')
+                group = traces[selected_trace]
+                st.dataframe([{"Line": r["Line"], "Event": r["Event"]} for r in filtered if r["File"] == group["File"] and r["Trace"] == group["Trace"]][:1000], hide_index=True)
+            else:
+                st.info("No trace identifiers found.")
+        with st.expander("VPN and service stage timeline"):
+            st.caption("Observed messages only; stages may belong to different connection attempts. No missing stage is inferred.")
+            stage_rows = stages(filtered)
+            if stage_rows:
+                stage_df = pd.DataFrame(stage_rows)
+                st.dataframe(stage_df.groupby(["Product hint", "Stage", "Observed message"]).size().reset_index(name="Count"), hide_index=True)
+                st.dataframe(stage_df, hide_index=True)
+                st.download_button("Export stage timeline", csv_bytes(stage_rows), "vpn_service_stages.csv", "text/csv", on_click="ignore")
+            else:
+                st.info("No supported stage messages found.")
+        with st.expander("Protocol and tunnel summaries"):
+            st.caption("Counts and SA values are observed text, not a reconstructed protocol session.")
+            for label, data in [("Packet capture protocol hints", capture_summary(filtered)), ("IPsec SA counters", tunnel_summary(filtered)), ("Suggested investigation checks", review_checks(filtered))]:
+                st.subheader(label)
+                if data:
+                    st.dataframe(data, hide_index=True)
+                    st.download_button("Export " + label, csv_bytes(data), label.lower().replace(" ", "_") + ".csv", "text/csv", on_click="ignore")
+                else:
+                    st.info("No matching evidence.")
+    elif tab == "Connection visualization":
         render_connections(filtered)
-    with raw:
-        page=st.number_input("Page",min_value=1,max_value=max(1,(len(filtered)+99)//100),step=1)
-        for r in filtered[(page-1)*100:page*100]:
+    else:
+        page = st.number_input("Page", min_value=1, max_value=max(1, (len(filtered) + 99) // 100), step=1)
+        for r in filtered[(page - 1) * 100:page * 100]:
             with st.expander(f"{r['File']}:{r['Line']} | {r['Event'][:120]}"):
-                st.code(r['Text'],language=None)
+                st.code(r['Text'], language=None)
     st.caption("Credential masking is best effort; review exports before sharing.")
     if st.button("Clear parsed results"):
-        st.session_state.pop('readable_result',None)
-        st.session_state.pop('log_report',None)
+        st.session_state.pop('readable_result', None)
+        st.session_state.pop('log_report', None)
         st.rerun()
     with st.expander("Diagnostic report"):
-        customer=st.text_input("Site / case reference")
-        fmt=st.selectbox("Format",["Excel","Word","PDF"])
-        if st.button("Prepare diagnostic report"):
-            report_rows=[{"Metric":o["Observation"],"Value":o["Timestamp"],"Status":"Observation","Source":o["File"],"Line":o["Line"],"Command":o["Category"],"Evidence":o["Evidence"]} for o in findings(filtered)[:1000]]
-            fn,ext,mime={"Excel":(excel_report,"xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),"Word":(word_report,"docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document"),"PDF":(pdf_report,"pdf","application/pdf")}[fmt]
+        customer = st.text_input("Site / case reference", key="readable_report_customer")
+        fmt = st.selectbox("Format", ["Excel", "Word", "PDF"], key="readable_report_fmt")
+        sig = (root, customer, fmt, len(filtered))
+        if st.button("Prepare diagnostic report", key="readable_report_btn"):
+            report_rows = [{"Metric": o["Observation"], "Value": o["Timestamp"], "Status": "Observation", "Source": o["File"], "Line": o["Line"], "Command": o["Category"], "Evidence": o["Evidence"]} for o in findings(filtered)[:1000]]
+            fn, ext, mime = {"Excel": (excel_report, "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), "Word": (word_report, "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), "PDF": (pdf_report, "pdf", "application/pdf")}[fmt]
             try:
-                data=fn(report_rows,len({r["File"] for r in rows}),0,customer+" | Diagnostic observations (maximum 1000; partial input possible)", title="Firewall Diagnostic Log Report")
-                st.download_button("Download report",data,"diagnostic_report."+ext,mime,on_click="ignore")
+                data = fn(report_rows, len({r["File"] for r in rows}), 0, customer + " | Diagnostic observations (maximum 1000; partial input possible)", title="Firewall Diagnostic Log Report")
+                st.session_state["log_report"] = (sig, data, "diagnostic_report." + ext, mime)
             except Exception as exc:
-                st.error("Report generation failed: "+type(exc).__name__)
-    st.download_button("Export filtered events",csv_bytes(filtered),"readable_events.csv","text/csv",on_click="ignore")
+                st.session_state.pop("log_report", None)
+                st.error("Report generation failed: " + type(exc).__name__)
+        cached_log_rep = st.session_state.get("log_report")
+        if cached_log_rep and cached_log_rep[0] == sig:
+            _, data, fname, mime = cached_log_rep
+            st.download_button("Download report", data, fname, mime, on_click="ignore")
+    st.download_button("Export filtered events", csv_bytes(filtered), "readable_events.csv", "text/csv", on_click="ignore")

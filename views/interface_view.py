@@ -3,61 +3,48 @@
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
-from views.ui_theme import get_palette, get_theme_mode
+from views.ui_theme import get_interface_category_colors, render_color_legend, render_section_heading
 
 
 def render_interface_table(rows: list, vendor: str):
+    render_section_heading("Interfaces")
     if not rows:
         st.warning("No interface data found.")
         return
 
     df = pd.DataFrame(rows)
-    pal = get_palette()
-    is_dark = get_theme_mode() == "dark"
-
-    zone_bg = pal["surface_alt"]
-    hw_bg = "#1b2c44" if is_dark else "#eaf4fb"
-    sub_bg = pal["surface"] if is_dark else pal["bg"]
-    dis_bg = pal["row_disabled_bg"]
+    colors = get_interface_category_colors()
+    zone_bg, zone_fg = colors["zone"]
+    hw_bg, hw_fg = colors["aggregate"]
+    sub_bg, sub_fg = colors["subinterface"]
+    dis_bg, dis_fg = colors["disabled"]
 
     def _style(row):
         name = str(row.get("Name", ""))
         status = str(row.get("Status", "Enable")).lower()
-        itype = str(row.get("Type", "")).lower()
+        itype = str(row.get("Type", "")).strip().lower()
         if itype == "zone":
             return [
-                f"background-color:{zone_bg};font-weight:bold;color:{pal['text']}"
+                f"background-color:{zone_bg};font-weight:bold;color:{zone_fg}"
             ] * len(row)
         if status == "disable":
             return [
-                f"background-color:{dis_bg};color:{pal['row_disabled_fg']};text-decoration:line-through"
+                f"background-color:{dis_bg};color:{dis_fg};text-decoration:line-through"
             ] * len(row)
-        if itype == "hardwareswitch":
-            return [f"background-color:{hw_bg};color:{pal['text']}"] * len(row)
-        if "\u2517" in name or "\u00a0" in name:
-            return [f"background-color:{sub_bg};color:{pal['text']}"] * len(row)
+        if itype in {"hard-switch", "hardwareswitch", "hardware switch", "aggregate", "switch", "redundant"}:
+            return [f"background-color:{hw_bg};color:{hw_fg}"] * len(row)
+        if itype in {"vlan", "emac-vlan", "sub-interface"} or "\u2517" in name or "\u00a0" in name:
+            return [f"background-color:{sub_bg};color:{sub_fg}"] * len(row)
         return [""] * len(row)
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.markdown(
-        f'<div style="background:{zone_bg};border:1px solid var(--fw-border);border-radius:8px;padding:6px 10px;'
-        f'font-size:12px;font-weight:600;color:var(--fw-text);text-align:center">Zone</div>',
-        unsafe_allow_html=True,
-    )
-    c2.markdown(
-        f'<div style="background:{hw_bg};border:1px solid var(--fw-border);border-radius:8px;padding:6px 10px;'
-        f'font-size:12px;color:var(--fw-text);text-align:center">Hardware Switch</div>',
-        unsafe_allow_html=True,
-    )
-    c3.markdown(
-        f'<div style="background:{sub_bg};border:1px solid var(--fw-border);border-radius:8px;padding:6px 10px;'
-        f'font-size:12px;color:var(--fw-text-muted);text-align:center">Sub-interface / VLAN</div>',
-        unsafe_allow_html=True,
-    )
-    c4.markdown(
-        f'<div style="background:{dis_bg};border:1px solid var(--fw-border);border-radius:8px;padding:6px 10px;'
-        f'font-size:12px;color:var(--fw-danger);text-align:center">Disabled</div>',
-        unsafe_allow_html=True,
+    render_color_legend(
+        [
+            ("Zone", colors["zone"]),
+            ("Switch / Aggregate", colors["aggregate"]),
+            ("Sub-interface / VLAN", colors["subinterface"]),
+            ("Disabled", colors["disabled"]),
+        ],
+        align="flex-start",
     )
     st.markdown("<div style='margin-bottom:8px'></div>", unsafe_allow_html=True)
 

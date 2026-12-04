@@ -3,7 +3,13 @@
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
-from views.ui_theme import get_palette, get_theme_mode, lazy_tabs, render_badge
+from views.ui_theme import (
+    get_palette,
+    get_theme_mode,
+    lazy_tabs,
+    render_badge,
+    render_section_heading,
+)
 
 
 def _toggle_badge(label, value):
@@ -54,14 +60,20 @@ def render_wifi(parser):
             return [""] * len(row)
 
         if rows:
+            en = sum(1 for r in rows if str(r.get("Status", "")).lower() != "disable")
+            dis = len(rows) - en
             st_table(
-                rows, key="fg_ssids", style_fn=_hl_ssid, export_filename="fg_ssids.csv"
+                rows,
+                key="fg_ssids",
+                style_fn=_hl_ssid,
+                export_filename="fg_ssids.csv",
+                caption=f"✅ {en} enabled · 🔴 {dis} disabled",
             )
         else:
             st.info("No SSIDs configured.")
 
     elif tab == "FortiAP Profiles":
-        st.markdown("#### FortiAP Profiles")
+        render_section_heading("FortiAP Profiles")
         rows = parser.parse_fortiap_profiles()
         if rows:
             st_table(
@@ -71,7 +83,7 @@ def render_wifi(parser):
             st.info("No FortiAP profiles configured.")
 
     elif tab == "WIDS Profiles":
-        st.markdown("#### WIDS Profiles")
+        render_section_heading("WIDS Profiles")
         rows = parser.parse_wids_profiles()
         if rows:
             st_table(rows, key="fg_wids", export_filename="fg_wids_profiles.csv")
@@ -79,7 +91,7 @@ def render_wifi(parser):
             st.info("No WIDS profiles configured.")
 
     elif tab == "Managed FortiSwitches":
-        st.markdown("#### Managed FortiSwitches")
+        render_section_heading("Managed FortiSwitches")
         rows = parser.parse_managed_switches()
         if rows:
             st_table(rows, key="fg_switches", export_filename="fg_managed_switches.csv")
@@ -87,7 +99,7 @@ def render_wifi(parser):
             st.info("No managed FortiSwitches configured.")
 
     elif tab == "Port Policies":
-        st.markdown("#### FortiSwitch Port Policies")
+        render_section_heading("FortiSwitch Port Policies")
         rows = parser.parse_switch_port_policies()
         if not rows:
             st.info("No port policies configured.")

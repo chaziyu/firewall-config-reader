@@ -3,7 +3,7 @@
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
-from views.ui_theme import get_palette, lazy_tabs
+from views.ui_theme import get_palette, lazy_tabs, render_section_heading
 
 
 def _show(
@@ -21,27 +21,12 @@ def _show(
     )
 
 
-def render_network(parser):
+def _render_fg_network_tab(parser, tab: str) -> None:
     pal = get_palette()
-    tab = lazy_tabs(
-        [
-            "IPAM",
-            "FortiExtender",
-            "SD-WAN",
-            "Static Routes",
-            "Policy Routes",
-            "RIP",
-            "OSPF",
-            "BGP",
-            "Routing Objects",
-            "Multicast",
-        ],
-        key="fg_net_tab",
-    )
 
     # ── IPAM ──────────────────────────────────────────────────
     if tab == "IPAM":
-        st.markdown("#### IP Address Management")
+        render_section_heading("IP Address Management")
         _show(
             parser.parse_ipam(),
             key="fg_ipam",
@@ -51,7 +36,7 @@ def render_network(parser):
 
     # ── FortiExtender ──────────────────────────────────────────
     elif tab == "FortiExtender":
-        st.markdown("#### FortiExtender Devices")
+        render_section_heading("FortiExtender Devices")
         _show(
             parser.parse_fortiextender(),
             key="fg_fortiext",
@@ -69,7 +54,7 @@ def render_network(parser):
             st.markdown(f"**SD-WAN Status:** {status_color} {sdwan.get('status','-')}")
             st.divider()
 
-            st.markdown("##### SD-WAN Zones / Members")
+            render_section_heading("SD-WAN Zones / Members")
             zones = sdwan.get("zones", [])
             members_raw = sdwan.get("members", [])
             zone_rows = []
@@ -109,7 +94,7 @@ def render_network(parser):
             )
 
             st.divider()
-            st.markdown("##### SD-WAN Rules")
+            render_section_heading("SD-WAN Rules")
             services = sdwan.get("services", [])
 
             def _hl_svc(row):
@@ -119,16 +104,19 @@ def render_network(parser):
                     ] * len(row)
                 return [""] * len(row)
 
+            en = len([r for r in services if str(r.get("Status", "")).lower() != "disable"])
+            dis = len(services) - en
             _show(
                 services,
                 key="fg_sdwan_rules",
                 style_fn=_hl_svc,
                 empty="No SD-WAN rules.",
                 export_filename="fg_sdwan_rules.csv",
+                caption=f"✅ {en} active · 🔴 {dis} disabled",
             )
 
             st.divider()
-            st.markdown("##### Performance SLA")
+            render_section_heading("Performance SLA")
             _show(
                 sdwan.get("health_checks", []),
                 key="fg_sdwan_sla",
@@ -190,13 +178,13 @@ def render_network(parser):
             c1.metric("Version", rip.get("version", "-"))
             c2.metric("Default Metric", rip.get("default_metric", "-"))
             c3.metric("Originate Default", rip.get("default_info", "-"))
-            st.markdown("##### Networks")
+            render_section_heading("Networks")
             if rip.get("networks"):
                 for net in rip["networks"]:
                     st.code(net, language=None)
             else:
                 st.info("No networks configured.")
-            st.markdown("##### Interfaces")
+            render_section_heading("Interfaces")
             _show(
                 rip.get("interfaces", []),
                 key="fg_rip_ifaces",
@@ -216,21 +204,21 @@ def render_network(parser):
             c3.metric("Auto Cost Ref", ospf.get("auto_cost", "-"))
             c4.metric("Default Originate", ospf.get("default_info", "-"))
             st.divider()
-            st.markdown("##### Areas")
+            render_section_heading("Areas")
             _show(
                 ospf.get("areas", []),
                 key="fg_ospf_areas",
                 empty="No OSPF areas.",
                 export_filename="fg_ospf_areas.csv",
             )
-            st.markdown("##### OSPF Interfaces")
+            render_section_heading("OSPF Interfaces")
             _show(
                 ospf.get("interfaces", []),
                 key="fg_ospf_ifaces",
                 empty="No OSPF interfaces.",
                 export_filename="fg_ospf_interfaces.csv",
             )
-            st.markdown("##### Networks")
+            render_section_heading("Networks")
             _show(
                 ospf.get("networks", []),
                 key="fg_ospf_nets",
@@ -250,14 +238,14 @@ def render_network(parser):
             c3.metric("Keepalive", f"{bgp.get('keepalive','-')}s")
             c4.metric("Hold Time", f"{bgp.get('holdtime','-')}s")
             st.divider()
-            st.markdown("##### Neighbors")
+            render_section_heading("Neighbors")
             _show(
                 bgp.get("neighbors", []),
                 key="fg_bgp_nbrs",
                 empty="No BGP neighbors.",
                 export_filename="fg_bgp_neighbors.csv",
             )
-            st.markdown("##### Advertised Networks")
+            render_section_heading("Advertised Networks")
             _show(
                 bgp.get("networks", []),
                 key="fg_bgp_nets",
@@ -268,21 +256,21 @@ def render_network(parser):
     # ── Routing Objects ───────────────────────────────────────
     elif tab == "Routing Objects":
         obj = parser.parse_routing_objects()
-        st.markdown("##### Prefix Lists")
+        render_section_heading("Prefix Lists")
         _show(
             obj.get("prefix_lists", []),
             key="fg_prefix_lists",
             empty="No prefix lists.",
             export_filename="fg_prefix_lists.csv",
         )
-        st.markdown("##### Route Maps")
+        render_section_heading("Route Maps")
         _show(
             obj.get("route_maps", []),
             key="fg_route_maps",
             empty="No route maps.",
             export_filename="fg_route_maps.csv",
         )
-        st.markdown("##### AS Path Lists")
+        render_section_heading("AS Path Lists")
         _show(
             obj.get("aspath_lists", []),
             key="fg_aspath",
@@ -301,7 +289,7 @@ def render_network(parser):
                 f"**Multicast Routing:** {'🟢' if ok else '🔴'} {mcast.get('enabled','-')}"
             )
             st.divider()
-            st.markdown("##### PIM Interfaces")
+            render_section_heading("PIM Interfaces")
             _show(
                 mcast.get("interfaces", []),
                 key="fg_mcast_ifaces",
@@ -310,7 +298,7 @@ def render_network(parser):
             )
             pim_sm = mcast.get("pim_sm", {})
             if pim_sm:
-                st.markdown("##### PIM-SM Rendezvous Points")
+                render_section_heading("PIM-SM Rendezvous Points")
                 if pim_sm.get("register_suppression", "-") != "-":
                     st.caption(
                         f"Register Suppression Timer: {pim_sm['register_suppression']}s"
@@ -321,3 +309,47 @@ def render_network(parser):
                     empty="No RP configured.",
                     export_filename="fg_pim_rp.csv",
                 )
+
+    elif tab == "WiFi & Switch":
+        from views.wifi_view import render_wifi
+
+        render_wifi(parser)
+
+
+def render_network(parser):
+    tab = lazy_tabs(
+        [
+            "IPAM",
+            "FortiExtender",
+            "SD-WAN",
+            "Static Routes",
+            "Policy Routes",
+            "RIP",
+            "OSPF",
+            "BGP",
+            "Routing Objects",
+            "Multicast",
+        ],
+        key="fg_net_tab",
+    )
+    _render_fg_network_tab(parser, tab)
+
+
+def render_fg_network_unified(parser):
+    tab = lazy_tabs(
+        [
+            "SD-WAN",
+            "Static Routes",
+            "Policy Routes",
+            "BGP",
+            "OSPF",
+            "RIP",
+            "Routing Objects",
+            "Multicast",
+            "IPAM",
+            "FortiExtender",
+            "WiFi & Switch",
+        ],
+        key="fg_net_unified_tab",
+    )
+    _render_fg_network_tab(parser, tab)

@@ -14,6 +14,7 @@ _DEFAULT_SETTINGS: dict[str, Any] = {
     "window_height": None,
     "window_maximized": False,
     "last_upload_dir": "",
+    "online_lifecycle_checks": True,
 }
 
 
@@ -46,6 +47,8 @@ def load_settings() -> dict[str, Any]:
             data["window_maximized"] = raw["window_maximized"]
         if isinstance(raw.get("last_upload_dir"), str):
             data["last_upload_dir"] = raw["last_upload_dir"]
+        if isinstance(raw.get("online_lifecycle_checks"), bool):
+            data["online_lifecycle_checks"] = raw["online_lifecycle_checks"]
     except Exception:
         pass
     return data

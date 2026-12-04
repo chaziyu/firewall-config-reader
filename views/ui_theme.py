@@ -31,27 +31,27 @@ _DARK_PALETTE: dict[str, str] = {
 }
 
 _LIGHT_PALETTE: dict[str, str] = {
-    "bg": "#f6f5fa",
+    "bg": "#efedf7",
     "surface": "#ffffff",
-    "surface_alt": "#eeecf6",
-    "sidebar_bg": "#ffffff",
-    "border": "#dad6e8",
-    "text": "#1c1829",
-    "text_muted": "#5f5973",
-    "accent": "#6540bd",
-    "accent_hover": "#5432a3",
-    "accent_soft": "#5432a3",
+    "surface_alt": "#e5e1f2",
+    "sidebar_bg": "#f9f8fc",
+    "border": "#b5aecb",
+    "text": "#120f1c",
+    "text_muted": "#423c57",
+    "accent": "#5b35b5",
+    "accent_hover": "#482699",
+    "accent_soft": "#482699",
     "success": "#1a7f37",
     "warning": "#9a6700",
     "danger": "#cf222e",
     "info": "#0969da",
-    "hover": "#e6e2f2",
-    "selected": "#e4dbfa",
-    "code_bg": "#f2f0f7",
+    "hover": "#dcd6ee",
+    "selected": "#d5c7f7",
+    "code_bg": "#e9e5f5",
     "row_disabled_bg": "#fdecea",
-    "row_disabled_fg": "#6e687f",
+    "row_disabled_fg": "#4e4763",
     "row_panorama_bg": "#f3e8ff",
-    "row_panorama_fg": "#1c1829",
+    "row_panorama_fg": "#120f1c",
 }
 
 
@@ -109,6 +109,33 @@ def get_palette(mode: str | None = None) -> dict[str, str]:
     """Return the color token dictionary for the active or specified theme."""
     resolved = mode if mode in ("light", "dark") else get_theme_mode()
     return dict(_LIGHT_PALETTE if resolved == "light" else _DARK_PALETTE)
+
+
+_DARK_INTERFACE_CATEGORY_COLORS: dict[str, tuple[str, str]] = {
+    "zone": ("#382266", "#e9d5ff"),
+    "aggregate": ("#14385c", "#93c5fd"),
+    "subinterface": ("#134230", "#6ee7b7"),
+    "disabled": ("#4d1c24", "#fca5a5"),
+    "ha": ("#3d2f18", "#fde68a"),
+}
+
+_LIGHT_INTERFACE_CATEGORY_COLORS: dict[str, tuple[str, str]] = {
+    "zone": ("#ede9fe", "#4c1d95"),
+    "aggregate": ("#dbeafe", "#1e3a8a"),
+    "subinterface": ("#d1fae5", "#065f46"),
+    "disabled": ("#fee2e2", "#991b1b"),
+    "ha": ("#fef3e2", "#92400e"),
+}
+
+
+def get_interface_category_colors(mode: str | None = None) -> dict[str, tuple[str, str]]:
+    """Return high-contrast (bg, fg) pairs for interface categories in the active theme."""
+    resolved = mode if mode in ("light", "dark") else get_theme_mode()
+    return dict(
+        _LIGHT_INTERFACE_CATEGORY_COLORS
+        if resolved == "light"
+        else _DARK_INTERFACE_CATEGORY_COLORS
+    )
 
 
 def render_kv(label: str, value: str) -> None:
@@ -193,18 +220,86 @@ def render_status_card(title: str, detail: str = "", tone: str = "info") -> None
     )
 
 
+def render_hero_card(title: str, value: str, subtitle: str = "") -> None:
+    """Render a prominent accent-bordered identity card for overview headers."""
+    sub_html = (
+        f'<div class="fw-card-sub">{escape(str(subtitle))}</div>'
+        if subtitle
+        else ""
+    )
+    st.markdown(
+        f'<div class="fw-card" style="border-left:4px solid var(--fw-accent)">'
+        f'<div class="fw-card-title">{escape(str(title))}</div>'
+        f'<div class="fw-card-value">{escape(str(value))}</div>'
+        f"{sub_html}"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_kv_card(title: str, rows: list[tuple[str, str]]) -> None:
+    """Render a titled card containing compact key-value rows (avoids metric truncation)."""
+    rows_html = "".join(
+        f'<div class="fw-kv-row">'
+        f'<span class="fw-kv-label">{escape(str(label))}</span>'
+        f'<b class="fw-kv-val">{escape(str(value))}</b>'
+        f"</div>"
+        for label, value in rows
+    )
+    st.markdown(
+        f'<div class="fw-card" style="padding:12px 14px">'
+        f'<div class="fw-card-title" style="margin-bottom:6px">{escape(str(title))}</div>'
+        f"{rows_html}"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_color_legend(
+    items: list[tuple[str, str | tuple[str, str]]], align: str = "flex-end"
+) -> None:
+    """Render a compact inline color swatch legend."""
+    chips = []
+    for label, color in items:
+        if isinstance(color, tuple):
+            bg, fg = color
+            border = f"{fg}88"
+            label_color = fg
+        else:
+            bg = color
+            border = "var(--fw-border)"
+            label_color = "var(--fw-text-muted)"
+        chips.append(
+            f'<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:{label_color};white-space:nowrap">'
+            f'<span style="width:11px;height:11px;border-radius:3px;background:{bg};border:1px solid {border};display:inline-block"></span>'
+            f"{escape(str(label))}</span>"
+        )
+    st.markdown(
+        f'<div style="display:flex;flex-wrap:wrap;justify-content:{align};align-items:center;gap:10px">{"".join(chips)}</div>',
+        unsafe_allow_html=True,
+    )
+
+
 def lazy_tabs(labels: list[str], key: str) -> str:
-    """Render a horizontal tab-styled radio selector that evaluates only the active tab."""
+    """Render a horizontal segmented tab selector that evaluates only the active tab."""
     if not labels:
         return ""
-    selected = st.radio(
+    last_key = f"_lt_last_{key}"
+    cur = st.session_state.get(key)
+    if cur not in labels:
+        fb = st.session_state.get(last_key)
+        st.session_state[key] = fb if fb in labels else labels[0]
+    selected = st.segmented_control(
         key,
         labels,
-        horizontal=True,
         key=key,
         label_visibility="collapsed",
     )
-    return selected if selected in labels else labels[0]
+    if selected not in labels:
+        fb = st.session_state.get(last_key)
+        selected = fb if fb in labels else labels[0]
+    st.session_state[last_key] = selected
+    return selected
 
 
 class CachedParser:

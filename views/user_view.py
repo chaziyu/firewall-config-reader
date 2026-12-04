@@ -3,7 +3,13 @@
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
-from views.ui_theme import get_palette, get_theme_mode, lazy_tabs, render_toggle
+from views.ui_theme import (
+    get_palette,
+    get_theme_mode,
+    lazy_tabs,
+    render_section_heading,
+    render_toggle,
+)
 
 
 def _toggle(label, value):
@@ -41,12 +47,20 @@ def render_user_auth(parser):
                     return [dis_style] * len(row)
                 return [""] * len(row)
 
-            st_table(rows, key="fg_users", style_fn=_hl, export_filename="fg_users.csv")
+            en = sum(1 for r in rows if str(r.get("Status", "")).lower() != "disable")
+            dis = len(rows) - en
+            st_table(
+                rows,
+                key="fg_users",
+                style_fn=_hl,
+                export_filename="fg_users.csv",
+                caption=f"✅ {en} enabled · 🔴 {dis} disabled",
+            )
         else:
             st.info("No local users configured.")
 
     elif tab == "User Groups":
-        st.markdown("#### User Groups")
+        render_section_heading("User Groups")
         rows = parser.parse_user_groups()
         if rows:
             st_table(rows, key="fg_user_groups", export_filename="fg_user_groups.csv")
@@ -54,7 +68,7 @@ def render_user_auth(parser):
             st.info("No user groups configured.")
 
     elif tab == "Guest Management":
-        st.markdown("#### Guest Management")
+        render_section_heading("Guest Management")
         rows = parser.parse_guest_users()
         if rows:
             st_table(rows, key="fg_guest_users", export_filename="fg_guest_users.csv")
@@ -62,7 +76,7 @@ def render_user_auth(parser):
             st.info("No guest users configured.")
 
     elif tab == "LDAP Servers":
-        st.markdown("#### LDAP Servers")
+        render_section_heading("LDAP Servers")
         rows = parser.parse_ldap()
         if rows:
             st_table(rows, key="fg_ldap", export_filename="fg_ldap_servers.csv")
@@ -70,7 +84,7 @@ def render_user_auth(parser):
             st.info("No LDAP servers configured.")
 
     elif tab == "RADIUS Servers":
-        st.markdown("#### RADIUS Servers")
+        render_section_heading("RADIUS Servers")
         rows = parser.parse_radius()
         if rows:
             st_table(rows, key="fg_radius", export_filename="fg_radius_servers.csv")
@@ -78,7 +92,7 @@ def render_user_auth(parser):
             st.info("No RADIUS servers configured.")
 
     elif tab == "Single Sign-On":
-        st.markdown("#### Single Sign-On (FSSO)")
+        render_section_heading("Single Sign-On (FSSO)")
         rows = parser.parse_fsso()
         if rows:
             st_table(rows, key="fg_fsso", export_filename="fg_fsso.csv")
@@ -86,7 +100,7 @@ def render_user_auth(parser):
             st.info("No FSSO agents configured.")
 
     elif tab == "FortiToken":
-        st.markdown("#### FortiToken")
+        render_section_heading("FortiToken")
         rows = parser.parse_fortitoken()
         if rows:
             st_table(
@@ -99,7 +113,7 @@ def render_user_auth(parser):
             st.info("No FortiTokens configured.")
 
     elif tab == "Auth Settings":
-        st.markdown("#### Authentication Settings")
+        render_section_heading("Authentication Settings")
         auth = parser.parse_auth_settings()
         if auth:
             c1, c2 = st.columns(2)
