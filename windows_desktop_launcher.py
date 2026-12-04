@@ -394,10 +394,11 @@ def _find_app_browser() -> str | None:
     return None
 
 
-def _find_window_by_title(substr: str) -> int | None:
-    """Find a visible top-level Win32 window whose title contains ``substr``."""
+def _find_window_by_title(substrs: tuple[str, ...] | str) -> int | None:
+    """Find a visible top-level Win32 browser window whose title matches ``substrs``."""
     if os.name != "nt":
         return None
+    targets = (substrs,) if isinstance(substrs, str) else substrs
     user32 = ctypes.windll.user32
     found: list[int] = []
     EnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -405,18 +406,28 @@ def _find_window_by_title(substr: str) -> int | None:
     def callback(hwnd, _lparam):
         if not user32.IsWindowVisible(hwnd):
             return True
+        cls_buf = ctypes.create_unicode_buffer(128)
+        user32.GetClassNameW(hwnd, cls_buf, 128)
+        if cls_buf.value.startswith("FWConfigReaderSplash_"):
+            return True
         length = user32.GetWindowTextLengthW(hwnd)
         if length <= 0:
             return True
         buf = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(hwnd, buf, length + 1)
-        if substr in buf.value:
+        title = buf.value
+        if any(t in title for t in targets):
             found.append(int(hwnd))
             return False
         return True
 
     user32.EnumWindows(EnumProc(callback), 0)
     return found[0] if found else None
+
+
+def _find_app_window() -> int | None:
+    """Locate the launched Edge/Chrome app window (either final title or initial localhost title)."""
+    return _find_window_by_title((APP_TITLE, "127.0.0.1"))
 
 
 def _show_error(message: str) -> None:
@@ -535,9 +546,9 @@ def main() -> int:
         browser_proc = subprocess.Popen(browser_cmd)
 
         hwnd: int | None = None
-        find_deadline = time.monotonic() + 10.0
-        while time.monotonic() < find_deadline and browser_proc.poll() is None:
-            hwnd = _find_window_by_title(APP_TITLE)
+        find_deadline = time.monotonic() + 15.0
+        while time.monotonic() < find_deadline:
+            hwnd = _find_app_window()
             if hwnd:
                 break
             time.sleep(0.15)
@@ -562,24 +573,27 @@ def main() -> int:
 
         last_w, last_h = w, h
         last_max = was_maximized
-        while browser_proc.poll() is None:
+        while True:
             if hwnd and os.name == "nt":
                 user32 = ctypes.windll.user32
-                if user32.IsWindow(wintypes.HWND(hwnd)):
-                    is_zoomed = bool(user32.IsZoomed(wintypes.HWND(hwnd)))
-                    last_max = is_zoomed
-                    if not is_zoomed:
-                        rect = wintypes.RECT()
-                        if user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect)):
-                            cur_w = rect.right - rect.left
-                            cur_h = rect.bottom - rect.top
-                            if cur_w >= 400 and cur_h >= 300:
-                                last_w, last_h = cur_w, cur_h
-                else:
-                    # Reacquire in case title changed after initial load
-                    hwnd = _find_window_by_title(APP_TITLE)
+                if not user32.IsWindow(wintypes.HWND(hwnd)):
+                    break
+                is_zoomed = bool(user32.IsZoomed(wintypes.HWND(hwnd)))
+                last_max = is_zoomed
+                if not is_zoomed:
+                    rect = wintypes.RECT()
+                    if user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect)):
+                        cur_w = rect.right - rect.left
+                        cur_h = rect.bottom - rect.top
+                        if cur_w >= 400 and cur_h >= 300:
+                            last_w, last_h = cur_w, cur_h
             else:
-                hwnd = _find_window_by_title(APP_TITLE)
+                if browser_proc.poll() is not None:
+                    hwnd = _find_app_window()
+                    if not hwnd:
+                        break
+                else:
+                    hwnd = _find_app_window()
             time.sleep(0.5)
 
         save_settings(

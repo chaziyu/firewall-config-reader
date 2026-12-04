@@ -142,7 +142,9 @@ def inject_css():
         visibility: visible !important;
     }}
     header,
-    [data-testid="stHeader"] {{
+    [data-testid="stHeader"],
+    [data-testid="stToolbar"],
+    [data-testid="stToolbarActions"] {{
         background: transparent !important;
         pointer-events: none !important;
     }}
@@ -150,7 +152,6 @@ def inject_css():
     header a,
     [data-testid="stHeader"] button,
     [data-testid="stHeader"] a,
-    [data-testid="stToolbar"],
     [data-testid="stMainMenu"],
     [data-testid="stExpandSidebarButton"],
     [data-testid="stStatusWidget"] {{
