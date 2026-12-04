@@ -8,6 +8,7 @@ import tempfile
 import urllib.request
 import zipfile
 import hashlib
+import uuid
 
 ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "FirewallConfigReader"
 API = "https://api.github.com/repos/udin321/firewall-config-reader/releases/latest"
@@ -16,6 +17,7 @@ def fetch(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "FirewallConfigReader"}), timeout=15)
 
 def main():
+    print('Python runtime:', sys.version.split()[0])
     ROOT.mkdir(parents=True, exist_ok=True)
     pointer = ROOT / "current.txt"
     current = pointer.read_text().strip() if pointer.exists() else ""
@@ -25,7 +27,7 @@ def main():
         tag = release["tag_name"]
         if not tag.startswith("windows-") or not tag[8:].isalnum():
             raise ValueError("Unexpected release tag")
-        if tag != current:
+        if tag != current.split("x", 1)[0]:
             print("Available release:", tag)
             if input("Download and install this release? [y/N] ").strip().lower() == "y":
                 asset = next(a for a in release["assets"] if a["name"] == "FirewallConfigReader-app.zip")
@@ -39,7 +41,7 @@ def main():
                     if len(data) > 100 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != digest[7:]:
                         raise ValueError("Release integrity check failed")
                     archive.write_bytes(data)
-                    target = ROOT / tag
+                    target = ROOT / (tag + "x" + uuid.uuid4().hex)
                     target.mkdir(exist_ok=False)
                     with zipfile.ZipFile(archive) as z:
                         for member in z.infolist():
@@ -49,11 +51,13 @@ def main():
                     subprocess.run([sys.executable, "-m", "venv", str(target / "venv")], check=True)
                     python = target / "venv" / "Scripts" / "python.exe"
                     subprocess.run([str(python), "-m", "pip", "install", "-r", str(target / "requirements.txt")], check=True)
+                    subprocess.run([str(python), "-m", "pip", "check"], check=True)
+                    subprocess.run([str(python), "-c", "import streamlit, pandas, pyarrow, openpyxl, docx, reportlab"], check=True)
                     subprocess.run([str(python), "-m", "compileall", "-q", str(target / "app.py"), str(target / "views"), str(target / "parsers"), str(target / "tsf")], check=True)
                     pending = ROOT / "current.tmp"
-                    pending.write_text(tag)
+                    pending.write_text(target.name)
                     pending.replace(pointer)
-                    current = tag
+                    current = target.name
     except Exception as exc:
         print("Update unavailable:", exc)
     if not current or not current.startswith("windows-") or not current[8:].isalnum():
