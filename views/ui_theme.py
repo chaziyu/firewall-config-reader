@@ -507,6 +507,38 @@ def render_color_legend(
     )
 
 
+_DIFF_CARD_ACCENT = {"Added": "#16A34A", "Removed": "#DC2626", "Modified": "#D97706", "Unchanged": "#64748B"}
+_DIFF_CARD_ICON = {"Added": "+", "Removed": "\u2212", "Modified": "~", "Unchanged": "="}
+
+
+def render_diff_summary_cards(counts) -> None:
+    """Colour-coded comparison status cards; Unchanged is de-emphasised."""
+    cards = []
+    for status, color in _DIFF_CARD_ACCENT.items():
+        muted = status == "Unchanged"
+        cards.append(
+            f"<div style='flex:1;min-width:140px;padding:.75rem 1rem;border-radius:12px;"
+            f"border:1px solid {color}40;border-left:5px solid {color};"
+            f"background:{color}{'0D' if muted else '1A'};opacity:{.75 if muted else 1}'>"
+            f"<div style='font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;"
+            f"color:{color};font-weight:600'>{_DIFF_CARD_ICON[status]} {status}</div>"
+            f"<div style='font-size:{'1.4rem' if muted else '1.9rem'};font-weight:700;"
+            f"line-height:1.3'>{int(counts.get(status, 0)):,}</div></div>"
+        )
+    st.markdown(
+        "<div style='display:flex;gap:.75rem;flex-wrap:wrap;margin:.5rem 0'>" + "".join(cards) + "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_centered_caption(text: str) -> None:
+    """Render a muted, centred one-line caption (e.g. pagination summary)."""
+    st.markdown(
+        f"<div style='text-align:center;opacity:.75;font-size:.9rem'>{escape(str(text))}</div>",
+        unsafe_allow_html=True,
+    )
+
+
 def render_label_upper(text: str) -> None:
     """Render a compact uppercase form field label."""
     st.markdown(

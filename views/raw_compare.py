@@ -38,7 +38,27 @@ def aligned_lines(old, new):
             for y in range(j,l):
                 yield row(None,y,"Added")
 
-def render_raw(st, old, new, old_name, new_name, signature=None):
+def page_state(st, total, size, key):
+    """Return (page, pages) for a session-backed pager, clamped to range."""
+    pages = max(1, (total + size - 1) // size)
+    page = min(max(1, int(st.session_state.get(key, 1))), pages)
+    st.session_state[key] = page
+    return page, pages
+
+def page_controls(st, total, size, key, page, pages, noun="rows"):
+    """Render Previous / range summary / Next controls."""
+    def go(target):
+        st.session_state[key] = target
+    prev_col, info_col, next_col = st.columns([1, 4, 1], vertical_alignment="center")
+    prev_col.button("‹ Previous", key=key + "_prev", disabled=page <= 1, on_click=go, args=(page - 1,), use_container_width=True)
+    start = (page - 1) * size + 1 if total else 0
+    end = min(page * size, total)
+    from views.ui_theme import render_centered_caption
+    with info_col:
+        render_centered_caption(f"Showing {start:,}–{end:,} of {total:,} {noun} · Page {page} of {pages}")
+    next_col.button("Next ›", key=key + "_next", disabled=page >= pages, on_click=go, args=(page + 1,), use_container_width=True)
+
+def render_raw(st, old, new, old_name, new_name, signature=None, only=None):
     import streamlit.components.v1 as components
     try:
         cached = st.session_state.get("raw_comparison_cache")
@@ -51,13 +71,14 @@ def render_raw(st, old, new, old_name, new_name, signature=None):
     except ValueError as exc:
         st.warning(str(exc))
         return
-    only = st.checkbox("Show differences only", value=False)
+    if only is None:
+        only = st.checkbox("Show differences only", value=False)
     if only:
         rows = [r for r in rows if r[4] != "Unchanged"]
     st.caption("Raw text view includes comments, formatting and potentially sensitive values. Use only in an authorized session.")
     size = 1000
-    pages = max(1,(len(rows)+size-1)//size)
-    page = st.number_input("Text page",1,pages,1,key="raw_page_"+str(pages))
+    page_key = f"raw_page_{bool(only)}_{len(rows)}"
+    page, pages = page_state(st, len(rows), size, page_key)
     def cell(n, value, status):
         cls = "missing" if n is None else status.lower()
         return '<div class="line '+cls+'"><span class="num">'+(str(n) if n is not None else '')+'</span><span class="code">'+html.escape(value)+'</span></div>'
@@ -66,3 +87,5 @@ def render_raw(st, old, new, old_name, new_name, signature=None):
 
     iframe_css = build_raw_compare_iframe_css(get_theme_mode())
     components.html(iframe_css + '<div class="scroll"><div class="head"><div>OLD · '+html.escape(old_name)+"</div><div>NEW · "+html.escape(new_name)+"</div></div>"+body+"</div>",height=725,scrolling=False)
+    if pages > 1:
+        page_controls(st, len(rows), size, page_key, page, pages, noun="lines")

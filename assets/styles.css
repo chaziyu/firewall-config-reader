@@ -357,6 +357,28 @@ button[data-testid="stExpandSidebarButton"]:hover,
     color: var(--fw-text) !important;
     font-weight: 600 !important;
 }
+/* Pills (multi-select chips): make selected state unmistakable. */
+[data-testid="stButtonGroup"] button[data-testid="stBaseButton-pillsActive"],
+[data-testid="stButtonGroup"] button[kind="pillsActive"] {
+    background: var(--fw-accent) !important;
+    border-color: var(--fw-accent) !important;
+    box-shadow: 0 1px 4px color-mix(in srgb, var(--fw-accent) 35%, transparent) !important;
+}
+[data-testid="stButtonGroup"] button[data-testid="stBaseButton-pillsActive"] p,
+[data-testid="stButtonGroup"] button[data-testid="stBaseButton-pillsActive"] span,
+[data-testid="stButtonGroup"] button[kind="pillsActive"] p,
+[data-testid="stButtonGroup"] button[kind="pillsActive"] span {
+    color: #FFFFFF !important;
+    font-weight: 600 !important;
+}
+[data-testid="stButtonGroup"] button[data-testid="stBaseButton-pillsActive"] p::before,
+[data-testid="stButtonGroup"] button[kind="pillsActive"] p::before {
+    content: "✓ ";
+}
+[data-testid="stButtonGroup"] button[data-testid="stBaseButton-pills"],
+[data-testid="stButtonGroup"] button[kind="pills"] {
+    border-style: dashed !important;
+}
 
 /* ── Shared theme-aware UI helpers ───────────────── */
 .fw-kv-row {
