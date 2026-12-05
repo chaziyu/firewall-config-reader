@@ -4,7 +4,12 @@ import io
 import pandas as pd
 import streamlit as st
 from tsf.health import analyze
-from views.ui_theme import get_palette, render_section_heading
+from views.ui_theme import (
+    get_palette,
+    render_bar_chart,
+    render_dataframe,
+    render_section_heading,
+)
 
 
 def _style_health_status(val: object, pal: dict[str, str]) -> str:
@@ -56,7 +61,7 @@ def render_health(state):
         values = [r for r in rows if r["Metric"].startswith(prefix) and r["Value"].endswith("%")]
         if values:
             st.subheader(title)
-            st.bar_chart(
+            render_bar_chart(
                 {"Metric": [r["Metric"] for r in values], "Percent": [float(r["Value"][:-1]) for r in values]},
                 x="Metric",
                 y="Percent",
@@ -65,13 +70,13 @@ def render_health(state):
     pal = get_palette()
     df = pd.DataFrame(rows)
     if not df.empty and "Status" in df.columns:
-        try:
-            styled = df.style.map(lambda v: _style_health_status(v, pal), subset=["Status"])
-            st.dataframe(styled, hide_index=True, width="stretch")
-        except Exception:
-            st.dataframe(df, hide_index=True, width="stretch")
+        render_dataframe(
+            df,
+            map_fn=lambda v: _style_health_status(v, pal),
+            map_subset=["Status"],
+        )
     else:
-        st.dataframe(rows, hide_index=True, width="stretch")
+        render_dataframe(df)
 
     jumpable = [
         r for r in rows

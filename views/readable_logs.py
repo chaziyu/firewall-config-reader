@@ -9,7 +9,12 @@ from tsf.log_review_summary import capture_summary, tunnel_summary, review_check
 from tsf.log_bundle import bundle
 from views.connection_view import render_connections
 from views.health_exports import excel_report, word_report, pdf_report
-from views.ui_theme import lazy_tabs, render_section_heading
+from views.ui_theme import (
+    lazy_tabs,
+    render_bar_chart,
+    render_dataframe,
+    render_section_heading,
+)
 
 def render(state=None):
     render_section_heading(
@@ -56,6 +61,11 @@ def render(state=None):
     m1.metric("Parsed lines",f"{len(rows):,}")
     m2.metric("Source files",len({r["File"] for r in rows}))
     m3.metric("Categories",len(categories))
+    _render_log_results(rows, categories, levels, root)
+
+
+@st.fragment
+def _render_log_results(rows, categories, levels, root):
     with st.expander("Filter evidence",expanded=True):
         c1,c2=st.columns(2)
         chosen=c1.multiselect("Category",categories,default=categories)
@@ -68,20 +78,36 @@ def render(state=None):
         key="readable_logs_tab",
     )
     if tab == "Overview":
-        st.bar_chart(pd.Series([r['Category'] for r in filtered], dtype='str').value_counts())
+        cat_counts = pd.Series([r['Category'] for r in filtered], dtype='str').value_counts()
+        if not cat_counts.empty:
+            render_bar_chart(
+                {"Category": cat_counts.index.tolist(), "Count": cat_counts.values.tolist()},
+                x="Category",
+                y="Count",
+            )
+        else:
+            st.info("No events match the current filters.")
         st.caption("Categories are format/keyword hints, not confirmed diagnoses.")
     elif tab == "Event timeline":
         cols = ['File', 'Timestamp', 'Level', 'Category', 'Event', 'State', 'Source', 'Destination', 'Session', 'Trace', 'Line']
         ordered = sorted(filtered, key=lambda r: (not bool(r["Timestamp"]), r["Timestamp"], r["Line"]))
         page = st.number_input("Timeline page", min_value=1, max_value=max(1, (len(ordered) + 249) // 250), step=1, key="log_timeline_page")
-        st.dataframe(pd.DataFrame(ordered[(page - 1) * 250:page * 250], columns=cols), hide_index=True, width="stretch")
+        render_dataframe(pd.DataFrame(ordered[(page - 1) * 250:page * 250], columns=cols))
         st.caption("250 events per page. Export filtered events below for the complete selection.")
     elif tab == "VPN sessions":
         pairs = vpn_sessions(rows)
         st.caption("Completed connection pairs in the parsed file; duplicate disconnects ignored. Overlapping connections cannot be distinguished reliably.")
         if pairs:
-            st.dataframe(pairs, hide_index=True)
-            st.bar_chart(pd.DataFrame(pairs)['Seconds'])
+            render_dataframe(pairs)
+            render_bar_chart(
+                {
+                    "Session": [f"#{i + 1} · {p['Tunnel']}" for i, p in enumerate(pairs)],
+                    "Seconds": [p["Seconds"] for p in pairs],
+                },
+                x="Session",
+                y="Seconds",
+                zoom_key="readable_vpn_zoom",
+            )
         else:
             st.info("No complete SSL VPN status pairs found.")
     elif tab == "Diagnostic findings":
@@ -90,8 +116,8 @@ def render(state=None):
         st.metric("Matched observations", len(observed))
         if observed:
             df = pd.DataFrame(observed)
-            st.dataframe(df.groupby(["Category", "Observation"]).size().reset_index(name="Count"), hide_index=True)
-            st.dataframe(df, hide_index=True)
+            render_dataframe(df.groupby(["Category", "Observation"]).size().reset_index(name="Count"))
+            render_dataframe(df)
             st.download_button("Export observations", csv_bytes(observed), "diagnostic_findings.csv", "text/csv", on_click="ignore")
         else:
             st.info("No supported diagnostic indicators matched the current filters.")
@@ -99,7 +125,7 @@ def render(state=None):
             st.caption("Counts are matched log lines, not distinct incidents. Timestamps retain source clock values.")
             grouped = summarize(filtered)
             if grouped:
-                st.dataframe(grouped, hide_index=True)
+                render_dataframe(grouped)
                 st.download_button("Export grouped observations", csv_bytes(grouped), "grouped_observations.csv", "text/csv", on_click="ignore")
             else:
                 st.info("No recognized observations in the current selection.")
@@ -107,10 +133,10 @@ def render(state=None):
             st.caption("Trace identifiers are grouped within each file only; reused identifiers may represent separate events.")
             traces = trace_groups(filtered)
             if traces:
-                st.dataframe(traces, hide_index=True)
+                render_dataframe(traces)
                 selected_trace = st.selectbox("Trace group", range(len(traces)), format_func=lambda i: f'{traces[i]["File"]} | {traces[i]["Trace"]}')
                 group = traces[selected_trace]
-                st.dataframe([{"Line": r["Line"], "Event": r["Event"]} for r in filtered if r["File"] == group["File"] and r["Trace"] == group["Trace"]][:1000], hide_index=True)
+                render_dataframe([{"Line": r["Line"], "Event": r["Event"]} for r in filtered if r["File"] == group["File"] and r["Trace"] == group["Trace"]][:1000])
             else:
                 st.info("No trace identifiers found.")
         with st.expander("VPN and service stage timeline"):
@@ -118,8 +144,8 @@ def render(state=None):
             stage_rows = stages(filtered)
             if stage_rows:
                 stage_df = pd.DataFrame(stage_rows)
-                st.dataframe(stage_df.groupby(["Product hint", "Stage", "Observed message"]).size().reset_index(name="Count"), hide_index=True)
-                st.dataframe(stage_df, hide_index=True)
+                render_dataframe(stage_df.groupby(["Product hint", "Stage", "Observed message"]).size().reset_index(name="Count"))
+                render_dataframe(stage_df)
                 st.download_button("Export stage timeline", csv_bytes(stage_rows), "vpn_service_stages.csv", "text/csv", on_click="ignore")
             else:
                 st.info("No supported stage messages found.")
@@ -128,7 +154,7 @@ def render(state=None):
             for label, data in [("Packet capture protocol hints", capture_summary(filtered)), ("IPsec SA counters", tunnel_summary(filtered)), ("Suggested investigation checks", review_checks(filtered))]:
                 st.subheader(label)
                 if data:
-                    st.dataframe(data, hide_index=True)
+                    render_dataframe(data)
                     st.download_button("Export " + label, csv_bytes(data), label.lower().replace(" ", "_") + ".csv", "text/csv", on_click="ignore")
                 else:
                     st.info("No matching evidence.")
@@ -143,7 +169,7 @@ def render(state=None):
     if st.button("Clear parsed results"):
         st.session_state.pop('readable_result', None)
         st.session_state.pop('log_report', None)
-        st.rerun()
+        st.rerun(scope="app")
     with st.expander("Diagnostic report"):
         customer = st.text_input("Site / case reference", key="readable_report_customer")
         fmt = st.selectbox("Format", ["Excel", "Word", "PDF"], key="readable_report_fmt")

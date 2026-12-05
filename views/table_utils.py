@@ -23,7 +23,10 @@ Features
 from __future__ import annotations
 import pandas as pd
 import streamlit as st
-from views.ui_theme import get_native_theme_mode, get_palette, get_theme_mode
+from views.ui_theme import (
+    render_dataframe,
+    render_table_title,
+)
 
 _STYLER_MAX_ROWS = 1000
 
@@ -130,28 +133,42 @@ def _render_table_body(
             width="stretch",
         )
 
-    # ── render ─────────────────────────────────────────────────
-    kw: dict = {"width": "stretch", "hide_index": True}
-    if height:
-        kw["height"] = height
-
-    use_styler = not filtered.empty and len(filtered) <= _STYLER_MAX_ROWS
-    if use_styler and get_theme_mode() != get_native_theme_mode():
-        pal = get_palette()
-        styler = filtered.style.set_properties(
-            **{"background-color": pal["surface"], "color": pal["text"]}
-        )
-        if style_fn is not None:
-            styler = styler.apply(style_fn, axis=1)
-        st.dataframe(styler, **kw)
-    elif use_styler and style_fn is not None:
-        st.dataframe(filtered.style.apply(style_fn, axis=1), **kw)
+    # ── paginate (>1,000 rows) + render ────────────────────────
+    page_key = f"{key}__page"
+    if n > _STYLER_MAX_ROWS:
+        total_pages = (n + _STYLER_MAX_ROWS - 1) // _STYLER_MAX_ROWS
+        cur_page = int(st.session_state.get(page_key, 1))
+        st.session_state[page_key] = max(1, min(total_pages, cur_page))
+        pcol_input, pcol_info = st.columns([1.2, 4.8], vertical_alignment="center")
+        with pcol_input:
+            page = int(
+                st.number_input(
+                    f"Page (1–{total_pages})",
+                    min_value=1,
+                    max_value=total_pages,
+                    step=1,
+                    key=page_key,
+                )
+            )
+        start = (page - 1) * _STYLER_MAX_ROWS
+        end = min(n, start + _STYLER_MAX_ROWS)
+        with pcol_info:
+            st.caption(
+                f"Showing rows **{start + 1:,}–{end:,}** of **{n:,}** "
+                f"(page {page}/{total_pages}) · Export CSV includes all {n:,} filtered rows"
+            )
+        display_df = filtered.iloc[start:end]
     else:
-        st.dataframe(filtered, **kw)
+        display_df = filtered
 
-    parts = [f"**{n}** / **{total}** rows" if ql else f"**{total}** rows"]
-    if not use_styler and not filtered.empty and style_fn is not None:
-        parts.append("Filter to ≤1,000 rows for row highlighting")
+    render_dataframe(
+        display_df,
+        style_fn=style_fn,
+        height=height,
+        max_styler_rows=_STYLER_MAX_ROWS,
+    )
+
+    parts = [f"**{n:,}** / **{total:,}** rows" if ql else f"**{total:,}** rows"]
     if caption:
         parts.append(caption)
     st.caption("  ·  ".join(parts))
@@ -182,6 +199,19 @@ def _render_table_fragment(
     )
 
 
+def _table_fingerprint(data) -> tuple:
+    """Return a deterministic content-based cache fingerprint for a list or DataFrame."""
+    if isinstance(data, list):
+        keys = tuple(data[0].keys()) if isinstance(data[0], dict) else None
+        return (len(data), keys, repr(data[0]), repr(data[-1]))
+    return (
+        len(data),
+        tuple(data.columns),
+        repr(data.iloc[0].to_dict()),
+        repr(data.iloc[-1].to_dict()),
+    )
+
+
 def st_table(
     data,
     key: str,
@@ -198,7 +228,7 @@ def st_table(
         if not data:
             st.info("No data found.")
             return
-        fingerprint: tuple = (len(data), id(data[0]), id(data[-1]))
+        fingerprint = _table_fingerprint(data)
         if content_hash:
             df_disp = _build_display_df(content_hash, key, fingerprint, data)
         else:
@@ -211,17 +241,13 @@ def st_table(
             return
         display_cols = [c for c in data.columns if not c.startswith("_")]
         df_disp = data[display_cols]
-        fingerprint = (len(df_disp), tuple(df_disp.columns), id(df_disp))
+        fingerprint = _table_fingerprint(df_disp)
     else:
         st.info("No data found.")
         return
 
     if title:
-        st.markdown(
-            f'<div style="font-size:14px;font-weight:700;color:var(--fw-text);'
-            f'margin:8px 0 4px">{title}</div>',
-            unsafe_allow_html=True,
-        )
+        render_table_title(title)
 
     cols_list = list(df_disp.columns)
     fname = export_filename or f"{key}.csv"

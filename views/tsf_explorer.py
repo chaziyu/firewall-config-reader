@@ -28,7 +28,6 @@ State keys used (all namespaced with "tsf_")
 from __future__ import annotations
 
 import hashlib
-import html
 from pathlib import Path
 
 import streamlit as st
@@ -48,30 +47,19 @@ from tsf.file_preview import (
     search_in_file,
     human_size,
 )
-from views.ui_theme import get_palette
-
-# ── colour aliases (read from current theme each render) ──────────────────────
-
-
-def _pal():
-    p = get_palette()
-    return {
-        "bg": p["bg"],
-        "panel": p["surface"],
-        "border": p["border"],
-        "text": p["text"],
-        "dim": p["text_muted"],
-        "accent": p["accent"],
-        "accent2": p["accent_soft"],
-        "success": p["success"],
-        "warn": p["warning"],
-        "danger": p["danger"],
-        "hover": p["hover"],
-        "selected": p["selected"],
-        "code_bg": p["code_bg"],
-        "scrollbar": p["border"],
-    }
-
+from views.ui_theme import (
+    render_empty_state,
+    render_spacer,
+    render_tsf_code_block,
+    render_tsf_error,
+    render_tsf_file_header,
+    render_tsf_header,
+    render_tsf_panel_title,
+    render_tsf_result_line,
+    render_tsf_result_sub,
+    render_tsf_search_meta,
+    render_tsf_viewer_meta,
+)
 
 # ── Session state initialisation ─────────────────────────────────────────────
 
@@ -96,192 +84,15 @@ def _init_state():
             st.session_state[k] = v
 
 
-# ── CSS ───────────────────────────────────────────────────────────────────────
-
-
-def _inject_tsf_css():
-    p = _pal()
-    st.markdown(
-        f"""
-<style>
-/* ── TSF Explorer layout ─────────────────── */
-.tsf-header {{
-    display:flex; align-items:center; gap:12px;
-    padding:10px 0 16px;
-    border-bottom:1px solid {p['border']};
-    margin-bottom:14px;
-}}
-.tsf-badge {{
-    background:{p['accent']}22; color:{p['accent2']};
-    border:1px solid {p['accent']}44;
-    border-radius:20px; padding:3px 12px;
-    font-size:11px; font-weight:700; letter-spacing:.4px;
-}}
-.tsf-stats {{
-    color:{p['dim']}; font-size:12px;
-}}
-
-/* ── Search bar ─────────────────────────── */
-.tsf-search-wrap {{
-    background:{p['panel']};
-    border:1px solid {p['border']};
-    border-radius:10px; padding:12px 16px;
-    margin-bottom:14px;
-}}
-
-/* ── Directory tree ─────────────────────── */
-.tsf-tree-node {{
-    display:flex; align-items:center; gap:6px;
-    padding:4px 6px; border-radius:6px;
-    cursor:pointer; font-size:13px;
-    color:{p['text']}; white-space:nowrap;
-    overflow:hidden; text-overflow:ellipsis;
-    transition:background .12s;
-}}
-.tsf-tree-node:hover {{ background:{p['hover']}; }}
-.tsf-tree-node.selected {{ background:{p['selected']}; color:{p['accent2']}; }}
-.tsf-tree-dir  {{ font-weight:600; }}
-.tsf-tree-file {{ opacity:.9; }}
-.tsf-tree-icon {{ flex-shrink:0; font-size:14px; }}
-
-.st-key-tsf_tree_root [data-testid="stVerticalBlock"] {{
-    gap: 2px !important;
-}}
-.st-key-tsf_tree_root [data-testid="stButton"],
-.st-key-tsf_tree_root .stButton {{
-    width: 100% !important;
-}}
-.st-key-tsf_tree_root [data-testid="stButton"] button,
-.st-key-tsf_tree_root .stButton button {{
-    display: flex !important;
-    width: 100% !important;
-    justify-content: flex-start !important;
-    align-items: center !important;
-    text-align: left !important;
-    min-height: 30px !important;
-    padding: 4px 10px !important;
-    font-size: 12.5px !important;
-    font-weight: 500 !important;
-    background: transparent !important;
-    border: 1px solid transparent !important;
-    border-radius: 6px !important;
-    color: {p['text']} !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-}}
-.st-key-tsf_tree_root [data-testid="stButton"] button > div,
-.st-key-tsf_tree_root .stButton button > div,
-.st-key-tsf_tree_root .stButton button [data-testid="stMarkdownContainer"] {{
-    width: 100% !important;
-    display: flex !important;
-    justify-content: flex-start !important;
-    text-align: left !important;
-}}
-.st-key-tsf_tree_root .stButton button p {{
-    width: 100% !important;
-    text-align: left !important;
-    margin: 0 !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    white-space: nowrap !important;
-}}
-.st-key-tsf_tree_root .stButton button:hover {{
-    background: {p['hover']} !important;
-    border-color: {p['border']}88 !important;
-}}
-.st-key-tsf_tree_root .st-key-tsf_selected_file .stButton button {{
-    background: {p['selected']} !important;
-    border-color: {p['accent']} !important;
-    border-left: 3px solid {p['accent']} !important;
-    color: {p['accent2']} !important;
-    font-weight: 600 !important;
-}}
-.st-key-tsf_tree_root [class*="st-key-tsf_sub_"] {{
-    padding-left: 14px !important;
-    margin-left: 10px !important;
-    border-left: 1px solid {p['border']}66 !important;
-}}
-
-/* ── File viewer ─────────────────────────── */
-.tsf-viewer-header {{
-    display:flex; align-items:center; justify-content:space-between;
-    padding:8px 12px; background:{p['panel']};
-    border:1px solid {p['border']}; border-radius:10px 10px 0 0;
-    margin-bottom:0;
-}}
-.tsf-viewer-meta {{ font-size:11px; color:{p['dim']}; }}
-.tsf-code-wrap {{
-    background:{p['code_bg']};
-    border:1px solid {p['border']}; border-top:none;
-    border-radius:0 0 10px 10px;
-    overflow-x:auto; overflow-y:auto;
-    max-height:62vh;
-    font-family:'JetBrains Mono','Fira Code','Cascadia Code',monospace;
-    font-size:12.5px; line-height:1.6;
-}}
-.tsf-code-table {{ border-collapse:collapse; width:100%; }}
-.tsf-line {{ display:flex; }}
-.tsf-ln {{
-    min-width:52px; padding:0 12px 0 8px;
-    color:{p['dim']}; text-align:right;
-    user-select:none; border-right:1px solid {p['border']};
-    flex-shrink:0;
-}}
-.tsf-lc {{ padding:0 12px; color:{p['text']}; white-space:pre; flex:1; }}
-.tsf-lc.hl {{ background:{p['warn']}33; border-left:3px solid {p['warn']}; padding-left:9px; }}
-
-/* ── Search results ──────────────────────── */
-.tsf-result-card {{
-    background:{p['panel']};
-    border:1px solid {p['border']};
-    border-radius:10px; padding:12px 14px;
-    margin-bottom:8px; cursor:pointer;
-    transition:border-color .15s, box-shadow .15s;
-}}
-.tsf-result-card:hover {{
-    border-color:{p['accent']}66;
-    box-shadow:0 0 0 3px {p['accent']}11;
-}}
-.tsf-result-file {{ font-weight:700; color:{p['text']}; font-size:13px; }}
-.tsf-result-dir  {{ font-size:11px; color:{p['dim']}; margin-top:2px; }}
-.tsf-result-line {{
-    background:{p['code_bg']};
-    border-left:3px solid {p['accent']};
-    padding:4px 10px; margin-top:6px;
-    font-family:monospace; font-size:12px;
-    color:{p['text']}; border-radius:0 6px 6px 0;
-    white-space:pre-wrap; word-break:break-all;
-}}
-.tsf-result-lineno {{ color:{p['dim']}; font-size:11px; margin-top:3px; }}
-.tsf-highlight {{ background:{p['warn']}55; border-radius:2px; padding:0 2px; }}
-
-/* ── Index progress ──────────────────────── */
-.tsf-index-banner {{
-    background:{p['warn']}18; border:1px solid {p['warn']}44;
-    border-radius:8px; padding:8px 14px; margin-bottom:10px;
-    color:{p['warn']}; font-size:12px;
-    display:flex; align-items:center; gap:8px;
-}}
-
-/* ── Empty state ─────────────────────────── */
-.tsf-empty {{
-    text-align:center; padding:40px 20px;
-    color:{p['dim']}; font-size:14px;
-}}
-.tsf-empty-icon {{ font-size:36px; margin-bottom:8px; }}
-
-/* ── Scrollbar ───────────────────────────── */
-.tsf-code-wrap::-webkit-scrollbar {{ width:6px; height:6px; }}
-.tsf-code-wrap::-webkit-scrollbar-thumb {{
-    background:{p['scrollbar']}; border-radius:3px;
-}}
-</style>
-""",
-        unsafe_allow_html=True,
-    )
-
-
 # ── Main entry point ──────────────────────────────────────────────────────────
+
+
+def _rerun_fragment() -> None:
+    """Rerun only the enclosing fragment during fragment runs; fall back safely in full runs / AppTest."""
+    try:
+        st.rerun(scope="fragment")
+    except st.errors.StreamlitAPIException:
+        st.rerun()
 
 
 def open_in_explorer(state: IndexState, rel_path: str, line_no: int = 0) -> bool:
@@ -314,10 +125,13 @@ def open_in_explorer(state: IndexState, rel_path: str, line_no: int = 0) -> bool
     return True
 
 
-def _compute_dir_counts(state: IndexState) -> dict[str, int]:
+@st.cache_data(show_spinner=False, max_entries=8)
+def _compute_dir_counts_cached(
+    session_root: str, file_count: int, _state: IndexState
+) -> dict[str, int]:
     """Count total indexed files recursively under each relative directory path."""
     counts: dict[str, int] = {}
-    for entry in state.file_index.values():
+    for entry in _state.file_index.values():
         parent = entry.parent_dir
         if not parent:
             continue
@@ -328,11 +142,34 @@ def _compute_dir_counts(state: IndexState) -> dict[str, int]:
     return counts
 
 
+def _compute_dir_counts(state: IndexState) -> dict[str, int]:
+    """Return cached recursive file counts per relative directory path."""
+    return _compute_dir_counts_cached(
+        str(state.session_root), len(state.file_index), state
+    )
+
+
+@st.fragment
+def _render_explorer_workspace(state: IndexState) -> None:
+    """Render the interactive TSF search bar, directory tree, and viewer in a fragment."""
+    _render_search_bar(state)
+
+    tree_col, viewer_col = st.columns([1, 2], gap="small")
+
+    with tree_col:
+        _render_tree_panel(state, state.session_root)
+
+    with viewer_col:
+        # Show search results if a search was run, else file viewer
+        if st.session_state.tsf_search_q:
+            _render_search_results(state)
+        else:
+            _render_file_viewer(state)
+
+
 def render_tsf_explorer(state: IndexState, selected_section: str = "File Explorer"):
     """Called from app.py when tsf_session is active."""
     _init_state()
-    _inject_tsf_css()
-    p = _pal()
 
     mode = selected_section or "File Explorer"
     if mode == "Log Analyzer":
@@ -352,41 +189,17 @@ def render_tsf_explorer(state: IndexState, selected_section: str = "File Explore
         render_health(state)
         return
 
-    session_root = state.session_root
     total_files = len(state.file_index)
 
     # ── Page header (File Explorer only) ──────────────────────────────────
-    st.markdown(
-        f"""<div class="tsf-header">
-            <span style="font-size:22px">🗂️</span>
-            <span style="font-size:20px;font-weight:800;color:{p['text']}">TSF Explorer</span>
-            <span class="tsf-badge">Palo Alto Technical Support File</span>
-            <span class="tsf-stats">{total_files:,} files indexed</span>
-        </div>""",
-        unsafe_allow_html=True,
-    )
-
-    # ── Search bar ────────────────────────────────────────────────────────
-    _render_search_bar(state, p)
-
-    # ── Main two-column layout ────────────────────────────────────────────
-    tree_col, viewer_col = st.columns([1, 2], gap="small")
-
-    with tree_col:
-        _render_tree_panel(state, session_root, p)
-
-    with viewer_col:
-        # Show search results if a search was run, else file viewer
-        if st.session_state.tsf_search_q:
-            _render_search_results(state, p)
-        else:
-            _render_file_viewer(state, p)
+    render_tsf_header(total_files)
+    _render_explorer_workspace(state)
 
 
 # ── Search bar ────────────────────────────────────────────────────────────────
 
 
-def _render_search_bar(state: IndexState, p: dict):
+def _render_search_bar(state: IndexState):
     with st.container():
         col_mode, col_form, col_clear = st.columns([2, 7, 1], gap="small")
 
@@ -425,7 +238,7 @@ def _render_search_bar(state: IndexState, p: dict):
                 st.session_state.tsf_search_q = ""
                 st.session_state.tsf_fn_results = []
                 st.session_state.tsf_ct_results = []
-                st.rerun()
+                _rerun_fragment()
 
         if run and query.strip():
             _run_search(state, query.strip())
@@ -443,38 +256,32 @@ def _run_search(state: IndexState, query: str):
                 state, query, max_results=500
             )
         st.session_state.tsf_fn_results = []
-    st.rerun()
+    _rerun_fragment()
 
 
 # ── Directory tree panel ──────────────────────────────────────────────────────
 
 
-def _render_tree_panel(state: IndexState, session_root: Path, p: dict):
+def _render_tree_panel(state: IndexState, session_root: Path):
     hdr_col, act_col = st.columns([2, 1], gap="small")
     with hdr_col:
-        st.markdown(
-            f'<div style="font-size:12px;font-weight:700;color:{p["dim"]};'
-            f'text-transform:uppercase;letter-spacing:.5px;padding-top:6px">'
-            f"📁 Directory Tree</div>",
-            unsafe_allow_html=True,
-        )
+        render_tsf_panel_title("📁 Directory Tree")
     with act_col:
         if st.session_state.tsf_open_dirs:
             if st.button("Collapse", key="tsf_collapse_all", help="Collapse all folders", width="stretch"):
                 st.session_state.tsf_open_dirs = set()
-                st.rerun()
+                _rerun_fragment()
 
     dir_counts = _compute_dir_counts(state)
     with st.container(key="tsf_tree_root"):
         with st.container(height=520, border=False):
-            _render_dir_node(state, dir_path="", depth=0, p=p, dir_counts=dir_counts)
+            _render_dir_node(state, dir_path="", depth=0, dir_counts=dir_counts)
 
 
 def _render_dir_node(
     state: IndexState,
     dir_path: str,
     depth: int,
-    p: dict,
     dir_counts: dict[str, int] | None = None,
 ):
     """Recursively render directory nodes."""
@@ -498,12 +305,12 @@ def _render_dir_node(
                 st.session_state.tsf_open_dirs.discard(subdir)
             else:
                 st.session_state.tsf_open_dirs.add(subdir)
-            st.rerun()
+            _rerun_fragment()
 
         if is_open:
             sub_id = hashlib.md5(subdir.encode("utf-8")).hexdigest()[:10]
             with st.container(key=f"tsf_sub_{sub_id}"):
-                _render_dir_node(state, dir_path=subdir, depth=depth + 1, p=p, dir_counts=dir_counts)
+                _render_dir_node(state, dir_path=subdir, depth=depth + 1, dir_counts=dir_counts)
 
     for entry in files:
         ext = Path(entry.name).suffix.lower()
@@ -551,7 +358,7 @@ def _open_file(abs_path: Path, rel_path: str, jump_line: int = 0):
     st.session_state.tsf_in_file_q = ""
     st.session_state.tsf_in_file_matches = []
     st.session_state._tsf_sync_controls = True
-    st.rerun()
+    _rerun_fragment()
 
 
 def _sync_viewer_controls(preview) -> None:
@@ -577,17 +384,14 @@ def _sync_viewer_controls(preview) -> None:
 # ── File viewer panel ─────────────────────────────────────────────────────────
 
 
-def _render_file_viewer(state: IndexState, p: dict):
+@st.fragment
+def _render_file_viewer(state: IndexState):
     open_file = st.session_state.tsf_open_file
     preview = st.session_state.tsf_preview
 
     if not open_file or preview is None:
-        st.markdown(
-            f'<div class="tsf-empty">'
-            f'<div class="tsf-empty-icon">📄</div>'
-            f"Select a file from the directory tree to preview its contents."
-            f"</div>",
-            unsafe_allow_html=True,
+        render_empty_state(
+            "📄", "Select a file from the directory tree to preview its contents."
         )
         return
 
@@ -597,23 +401,15 @@ def _render_file_viewer(state: IndexState, p: dict):
     # ── Viewer header ─────────────────────────────────────────────────────
     col_name, col_meta, col_dl = st.columns([3, 2, 1], gap="small")
     with col_name:
-        st.markdown(
-            f'<div style="font-weight:700;font-size:14px;color:{p["text"]}">'
-            f"📄 {html.escape(file_name)}</div>"
-            f'<div style="font-size:11px;color:{p["dim"]}">{html.escape(breadcrumb)}</div>',
-            unsafe_allow_html=True,
-        )
+        render_tsf_file_header(file_name, breadcrumb)
     with col_meta:
         if preview.success:
-            st.markdown(
-                f'<div class="tsf-viewer-meta">'
+            trunc_note = "  ⚠️ truncated" if preview.truncated else ""
+            render_tsf_viewer_meta(
                 f"{human_size(preview.file_size_bytes)} · "
                 f"{preview.total_lines:,} lines · "
                 f"page {st.session_state.tsf_page + 1}/{preview.total_pages} · "
-                f"{preview.encoding}"
-                f'{"  ⚠️ truncated" if preview.truncated else ""}'
-                f"</div>",
-                unsafe_allow_html=True,
+                f"{preview.encoding}{trunc_note}"
             )
     with col_dl:
         entry = state.file_index.get(open_file)
@@ -632,15 +428,10 @@ def _render_file_viewer(state: IndexState, p: dict):
             except OSError:
                 pass
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    render_spacer("md")
 
     if not preview.success:
-        st.markdown(
-            f'<div style="padding:24px;text-align:center;color:{p["dim"]};'
-            f'border:1px solid {p["border"]};border-radius:10px;">'
-            f"🚫 {html.escape(preview.error)}</div>",
-            unsafe_allow_html=True,
-        )
+        render_tsf_error(preview.error)
         return
 
     _sync_viewer_controls(preview)
@@ -673,7 +464,7 @@ def _render_file_viewer(state: IndexState, p: dict):
                     st.session_state._tsf_sync_controls = True
             else:
                 st.session_state.tsf_in_file_matches = []
-            st.rerun()
+            _rerun_fragment()
 
     with ctrl_goto:
         with st.form("tsf_goto_form", border=False):
@@ -694,7 +485,7 @@ def _render_file_viewer(state: IndexState, p: dict):
             st.session_state.tsf_jump_line = int(goto_ln)
             st.session_state.tsf_page = page_containing_line(preview, int(goto_ln))
             st.session_state._tsf_sync_controls = True
-            st.rerun()
+            _rerun_fragment()
 
     with ctrl_lpp:
         lpp_opts = [500, 1000, 2000]
@@ -716,7 +507,7 @@ def _render_file_viewer(state: IndexState, p: dict):
             st.session_state.tsf_preview = new_prev
             st.session_state.tsf_page = page_containing_line(new_prev, cur_top_ln)
             st.session_state._tsf_sync_controls = True
-            st.rerun()
+            _rerun_fragment()
 
     # ── In-file match bar ─────────────────────────────────────────────────
     active_in_q = st.session_state.tsf_in_file_q
@@ -738,12 +529,12 @@ def _render_file_viewer(state: IndexState, p: dict):
                     st.session_state.tsf_jump_line = target_ln
                     st.session_state.tsf_page = page_containing_line(preview, target_ln)
                     st.session_state._tsf_sync_controls = True
-                    st.rerun()
+                    _rerun_fragment()
             with mc3:
                 if st.button("Clear", key="tsf_in_file_clear", width="stretch"):
                     st.session_state.tsf_in_file_q = ""
                     st.session_state.tsf_in_file_matches = []
-                    st.rerun()
+                    _rerun_fragment()
             st.caption(
                 f"{len(in_matches)}{'+' if len(in_matches) >= 200 else ''} match(es) for `{active_in_q}` across full file"
             )
@@ -755,7 +546,7 @@ def _render_file_viewer(state: IndexState, p: dict):
                 if st.button("Clear", key="tsf_in_file_clear_empty", width="stretch"):
                     st.session_state.tsf_in_file_q = ""
                     st.session_state.tsf_in_file_matches = []
-                    st.rerun()
+                    _rerun_fragment()
 
     # ── Pagination controls ───────────────────────────────────────────────
     if preview.total_pages > 1:
@@ -765,13 +556,13 @@ def _render_file_viewer(state: IndexState, p: dict):
                 st.session_state.tsf_page = 0
                 st.session_state.tsf_jump_line = 0
                 st.session_state._tsf_sync_controls = True
-                st.rerun()
+                _rerun_fragment()
         with pcol2:
             if st.button("◀", key="tsf_page_prev", help="Previous page"):
                 st.session_state.tsf_page = max(0, st.session_state.tsf_page - 1)
                 st.session_state.tsf_jump_line = 0
                 st.session_state._tsf_sync_controls = True
-                st.rerun()
+                _rerun_fragment()
         with pcol3:
             new_page = st.slider(
                 "Page",
@@ -784,7 +575,7 @@ def _render_file_viewer(state: IndexState, p: dict):
                 st.session_state.tsf_page = new_page - 1
                 st.session_state.tsf_jump_line = 0
                 st.session_state._tsf_sync_controls = True
-                st.rerun()
+                _rerun_fragment()
         with pcol4:
             if st.button("▶", key="tsf_page_next", help="Next page"):
                 st.session_state.tsf_page = min(
@@ -792,51 +583,25 @@ def _render_file_viewer(state: IndexState, p: dict):
                 )
                 st.session_state.tsf_jump_line = 0
                 st.session_state._tsf_sync_controls = True
-                st.rerun()
+                _rerun_fragment()
         with pcol5:
             if st.button("⏭", key="tsf_page_last", help="Last page (Tail)"):
                 st.session_state.tsf_page = preview.total_pages - 1
                 st.session_state.tsf_jump_line = 0
                 st.session_state._tsf_sync_controls = True
-                st.rerun()
+                _rerun_fragment()
 
     # ── Render code block ─────────────────────────────────────────────────
     page_idx = min(st.session_state.tsf_page, preview.total_pages - 1)
     page_lines = read_page(preview, page_idx)
     jump_line = st.session_state.tsf_jump_line
-
-    lines_html = []
-    for ln, text in page_lines:
-        is_jump = jump_line > 0 and ln == jump_line
-        hl_class = " hl" if is_jump else ""
-        safe_text = _highlight(text, active_in_q) if active_in_q else html.escape(text)
-        lines_html.append(
-            f'<div class="tsf-line" id="tsf-ln-{ln}">'
-            f'<span class="tsf-ln">{ln}</span>'
-            f'<span class="tsf-lc{hl_class}">{safe_text}</span>'
-            f"</div>"
-        )
-
-    code_html = "\n".join(lines_html)
-    scroll_script = ""
-    if jump_line > 0:
-        scroll_script = f"""
-        <script>
-        const el = document.getElementById('tsf-ln-{jump_line}');
-        if (el) el.scrollIntoView({{block:'center', behavior:'smooth'}});
-        </script>
-        """
-
-    st.markdown(
-        f'<div class="tsf-code-wrap">{code_html}</div>{scroll_script}',
-        unsafe_allow_html=True,
-    )
+    render_tsf_code_block(page_lines, query=active_in_q, jump_line=jump_line)
 
 
 # ── Search results panel ──────────────────────────────────────────────────────
 
 
-def _render_search_results(state: IndexState, p: dict):
+def _render_search_results(state: IndexState):
     q = st.session_state.tsf_search_q
     mode = st.session_state.tsf_search_mode
 
@@ -846,49 +611,28 @@ def _render_search_results(state: IndexState, p: dict):
     # ── Result count header ───────────────────────────────────────────────
     if mode == "filename":
         n = len(fn_results)
-        st.markdown(
-            f'<div style="font-size:13px;color:{p["dim"]};margin-bottom:10px">'
-            f'🔍 <b>{n}</b> file{"s" if n != 1 else ""} matching '
-            f"<code>{html.escape(q)}</code> by filename</div>",
-            unsafe_allow_html=True,
-        )
+        render_tsf_search_meta(n, q, "filename")
         if not fn_results:
-            st.markdown(
-                f'<div class="tsf-empty"><div class="tsf-empty-icon">🔎</div>'
-                f"No files found matching <b>{html.escape(q)}</b></div>",
-                unsafe_allow_html=True,
-            )
+            render_empty_state("🔎", "No files found matching", bold_suffix=q)
             return
 
         for entry in fn_results:
-            _render_filename_result(entry, q, state, p)
+            _render_filename_result(entry, state)
 
     else:  # content
         n = len(ct_results)
         limited = n >= 500
-        st.markdown(
-            f'<div style="font-size:13px;color:{p["dim"]};margin-bottom:10px">'
-            f'🔍 <b>{n}{"+" if limited else ""}</b> match{"es" if n != 1 else ""} for '
-            f"<code>{html.escape(q)}</code> in file contents"
-            f'{"  (showing first 500)" if limited else ""}</div>',
-            unsafe_allow_html=True,
-        )
+        render_tsf_search_meta(n, q, "content", limited=limited)
         if not ct_results:
-            st.markdown(
-                f'<div class="tsf-empty"><div class="tsf-empty-icon">🔎</div>'
-                f"No matches found for <b>{html.escape(q)}</b></div>",
-                unsafe_allow_html=True,
-            )
+            render_empty_state("🔎", "No matches found for", bold_suffix=q)
             return
 
         # Group by file for cleaner display
-        _render_content_results(ct_results, q, state, p)
+        _render_content_results(ct_results, q, state)
 
 
-def _render_filename_result(entry: "FileEntry", q: str, state: IndexState, p: dict):
+def _render_filename_result(entry: "FileEntry", state: IndexState):
     icon = _file_icon(Path(entry.name).suffix.lower())
-    # Highlight query in filename
-    hl_name = _highlight(entry.name, q)
 
     card_key = f"fn_res_{entry.rel_path}"
     if st.button(
@@ -899,11 +643,8 @@ def _render_filename_result(entry: "FileEntry", q: str, state: IndexState, p: di
     ):
         _open_file(entry.abs_path, entry.rel_path, jump_line=0)
 
-    st.markdown(
-        f'<div style="font-size:11px;color:{p["dim"]};margin:-8px 0 8px 8px">'
-        f'📂 {html.escape(entry.parent_dir or "/")} · {human_size(entry.size_bytes)}'
-        f"</div>",
-        unsafe_allow_html=True,
+    render_tsf_result_sub(
+        entry.parent_dir or "/", human_size(entry.size_bytes), compact=True
     )
 
 
@@ -911,7 +652,6 @@ def _render_content_results(
     results: list["ContentMatch"],
     q: str,
     state: IndexState,
-    p: dict,
 ):
     """Group content matches by file and render each group."""
     # Group: rel_path → list[ContentMatch]
@@ -932,13 +672,8 @@ def _render_content_results(
             f"{icon} {entry.name}  ({n} match{'es' if n != 1 else ''})",
             expanded=(len(groups) <= 5),
         ):
-            st.markdown(
-                f'<div style="font-size:11px;color:{p["dim"]};margin-bottom:8px">'
-                f"📂 {html.escape(dir_part)} · {human_size(entry.size_bytes)}</div>",
-                unsafe_allow_html=True,
-            )
+            render_tsf_result_sub(dir_part, human_size(entry.size_bytes), compact=False)
             for m in matches[:20]:  # max 20 lines per file in the collapsed view
-                hl_text = _highlight(m.line_text, q)
                 btn_key = f"ct_{rel_path}_{m.line_number}"
                 col_btn, col_text = st.columns([1, 6], gap="small")
                 with col_btn:
@@ -949,10 +684,7 @@ def _render_content_results(
                     ):
                         _open_file(entry.abs_path, rel_path, jump_line=m.line_number)
                 with col_text:
-                    st.markdown(
-                        f'<div class="tsf-result-line">{hl_text}</div>',
-                        unsafe_allow_html=True,
-                    )
+                    render_tsf_result_line(m.line_text, q)
             if n > 20:
                 if st.button(
                     f"Open file to see all {n} matches →",
@@ -965,22 +697,6 @@ def _render_content_results(
 
 
 # ── Utilities ─────────────────────────────────────────────────────────────────
-
-
-def _highlight(text: str, query: str) -> str:
-    """Wrap all case-insensitive occurrences of query in a highlight span.
-    Returns HTML-escaped result."""
-    import re
-
-    safe_q = re.escape(query)
-    parts = re.split(f"({safe_q})", text, flags=re.IGNORECASE)
-    result = []
-    for part in parts:
-        if part.lower() == query.lower():
-            result.append(f'<mark class="tsf-highlight">{html.escape(part)}</mark>')
-        else:
-            result.append(html.escape(part))
-    return "".join(result)
 
 
 def _file_icon(ext: str) -> str:

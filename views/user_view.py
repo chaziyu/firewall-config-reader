@@ -7,6 +7,7 @@ from views.ui_theme import (
     get_palette,
     get_theme_mode,
     lazy_tabs,
+    render_proto_tile,
     render_section_heading,
     render_toggle,
 )
@@ -125,14 +126,7 @@ def render_user_auth(parser):
                 p.strip().upper() for p in auth.get("auth_type", "http https").split()
             ]
             for col, proto in zip(st.columns(4), ["HTTP", "HTTPS", "TELNET", "SSH"]):
-                ok = proto in active
-                col.markdown(
-                    f'<div style="background:{"#2ecc71" if ok else "#e74c3c"};'
-                    f"color:white;border-radius:10px;padding:10px;text-align:center;"
-                    f'font-weight:bold">{proto}<br>'
-                    f'<span style="font-size:11px">{"ON" if ok else "OFF"}</span></div>',
-                    unsafe_allow_html=True,
-                )
+                render_proto_tile(proto, proto in active, container=col)
             st.divider()
             _toggle(
                 "HTTP Redirect to Auth Portal", auth.get("http_redirect", "disable")

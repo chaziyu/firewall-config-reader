@@ -15,7 +15,16 @@ import streamlit as st
 import pandas as pd
 import ipaddress
 from views.table_utils import st_table
-from views.ui_theme import get_palette, get_theme_mode, lazy_tabs, render_section_heading
+from views.ui_theme import (
+    get_palette,
+    get_theme_mode,
+    lazy_tabs,
+    render_callout,
+    render_label_upper,
+    render_policy_deny_card,
+    render_policy_match_card,
+    render_section_heading,
+)
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  IP / address matching helpers (self-contained so this file works standalone)
@@ -151,11 +160,7 @@ def _evaluate_lookup(
 
 
 def _lbl(txt: str):
-    st.markdown(
-        f'<p style="margin:6px 0 2px;font-size:11px;color:var(--fw-text-muted);'
-        f'font-weight:700;text-transform:uppercase">{txt}</p>',
-        unsafe_allow_html=True,
-    )
+    render_label_upper(txt)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -188,12 +193,18 @@ def _render_po_tab(parser, tab: str) -> None:
 
         # ── Policy Lookup expander ─────────────────────────────────────────
         with st.expander("🔍 Policy Lookup", expanded=False):
-            st.markdown(
-                '<div style="font-size:13px;color:var(--fw-text-muted);margin-bottom:10px">'
-                "All parameters use <b>AND</b> logic. Evaluated <b>top-to-bottom</b>. "
-                "Leave any field blank or choose <b>any</b> for wildcard. "
-                "First match wins — no match = <b>implicit deny</b>.</div>",
-                unsafe_allow_html=True,
+            render_callout(
+                [
+                    ("All parameters use ", False),
+                    ("AND", True),
+                    (" logic. Evaluated ", False),
+                    ("top-to-bottom", True),
+                    (". Leave any field blank or choose ", False),
+                    ("any", True),
+                    (" for wildcard. First match wins — no match = ", False),
+                    ("implicit deny", True),
+                    (".", False),
+                ]
             )
 
             col1, col2 = st.columns(2)
@@ -329,66 +340,17 @@ def _render_po_tab(parser, tab: str) -> None:
                     if result:
                         action = str(result.get("Action", "-")).upper()
                         is_accept = action == "ACCEPT"
-                        ac = "var(--fw-success)" if is_accept else "var(--fw-danger)"
-                        card_cls = (
-                            "fw-status-card-allow"
-                            if is_accept
-                            else "fw-status-card-deny"
-                        )
-                        st.markdown(
-                            f'<div class="fw-status-card {card_cls}" style="padding:16px 20px">'
-                            f'<div style="font-size:11px;color:{ac};font-weight:700;'
-                            f'text-transform:uppercase;margin-bottom:8px">'
-                            f"First Matching Policy</div>"
-                            f'<div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end">'
-                            + "".join(
-                                [
-                                    f'<div><div style="font-size:11px;color:var(--fw-text-muted)">{lb}</div>'
-                                    f'<div style="font-size:{sz};font-weight:900;color:{cl};'
-                                    f'line-height:1.1">{val}</div></div>'
-                                    for lb, val, sz, cl in [
-                                        (
-                                            "Policy ID",
-                                            f'#{result.get("ID","?")}',
-                                            "24px",
-                                            "var(--fw-text)",
-                                        ),
-                                        (
-                                            "Name",
-                                            result.get("Name", "-"),
-                                            "16px",
-                                            "var(--fw-text)",
-                                        ),
-                                        ("Action", action, "24px", ac),
-                                        (
-                                            "Src Interface",
-                                            result.get("Src Interface", "-"),
-                                            "13px",
-                                            "var(--fw-text)",
-                                        ),
-                                        (
-                                            "Dst Interface",
-                                            result.get("Dst Interface", "-"),
-                                            "13px",
-                                            "var(--fw-text)",
-                                        ),
-                                        (
-                                            "Service",
-                                            result.get("Service", "-"),
-                                            "13px",
-                                            "var(--fw-text)",
-                                        ),
-                                        (
-                                            "NAT",
-                                            result.get("NAT", "-"),
-                                            "13px",
-                                            "var(--fw-text)",
-                                        ),
-                                    ]
-                                ]
-                            )
-                            + "</div></div>",
-                            unsafe_allow_html=True,
+                        render_policy_match_card(
+                            [
+                                ("Policy ID", f'#{result.get("ID", "?")}', "lg"),
+                                ("Name", str(result.get("Name", "-")), "md"),
+                                ("Action", action, "action"),
+                                ("Src Interface", str(result.get("Src Interface", "-")), "sm"),
+                                ("Dst Interface", str(result.get("Dst Interface", "-")), "sm"),
+                                ("Service", str(result.get("Service", "-")), "sm"),
+                                ("NAT", str(result.get("NAT", "-")), "sm"),
+                            ],
+                            is_accept=is_accept,
                         )
                         st_table(
                             [result],
@@ -396,13 +358,9 @@ def _render_po_tab(parser, tab: str) -> None:
                             export_filename="policy_lookup_result.csv",
                         )
                     else:
-                        st.markdown(
-                            '<div class="fw-status-card fw-status-card-deny" style="padding:16px 20px">'
-                            '<div style="font-size:16px;font-weight:800;color:var(--fw-danger);'
-                            'margin-bottom:6px">No Matching Policy — Implicit DENY</div>'
-                            '<div style="font-size:13px;color:var(--fw-text-muted)">'
-                            "Traffic would be dropped by the implicit deny rule.</div></div>",
-                            unsafe_allow_html=True,
+                        render_policy_deny_card(
+                            "No Matching Policy — Implicit DENY",
+                            ["Traffic would be dropped by the implicit deny rule."],
                         )
 
         # ── Firewall Policy table ──────────────────────────────────────────

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from html import escape
 import os
 from typing import Any, Callable
 
@@ -16,7 +15,8 @@ from views.table_utils import st_table
 from views.ui_theme import (
     get_palette,
     get_theme_mode,
-    render_badge,
+    render_audit_card,
+    render_badge_row,
     render_section_heading,
     render_status_card,
 )
@@ -61,28 +61,12 @@ def render_lifecycle_section(
 
     card = card_builder(result)
     badge = card.get("badge") or {"text": "Lifecycle Unknown", "variant": "neutral"}
-    badge_html = render_badge(badge["text"], badge["variant"])
-
-    rows_html = "".join(
-        f'<div class="fw-kv-row">'
-        f'<span class="fw-kv-label">{escape(str(row["label"]))}</span>'
-        f'<b class="fw-kv-val">{escape(str(row["value"]))}</b>'
-        f"</div>"
-        for row in (card.get("rows") or ())
-    )
-
-    st.markdown(
-        f'<div class="fw-card">'
-        f'<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px">'
-        f'<div>'
-        f'<div class="fw-card-title" style="margin-bottom:2px">{escape(str(card.get("title", "Lifecycle & Firmware")))}</div>'
-        f'<div class="fw-card-sub" style="margin-top:0">{escape(str(card.get("subtitle", "")))}</div>'
-        f'</div>'
-        f'{badge_html}'
-        f'</div>'
-        f'{rows_html}'
-        f'</div>',
-        unsafe_allow_html=True,
+    render_audit_card(
+        str(card.get("title", "Lifecycle & Firmware")),
+        str(card.get("subtitle", "")),
+        str(badge["text"]),
+        str(badge["variant"]),
+        card.get("rows") or (),
     )
 
     if online_allowed and card.get("needs_live_refresh"):
@@ -117,14 +101,10 @@ def render_exposure_section(
     warn_count = len(findings) - crit_count
     badges = []
     if crit_count:
-        badges.append(render_badge(f"{crit_count} Critical", "deny"))
+        badges.append((f"{crit_count} Critical", "deny"))
     if warn_count:
-        badges.append(render_badge(f"{warn_count} Warning", "warn"))
-    if badges:
-        st.markdown(
-            f'<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">{"".join(badges)}</div>',
-            unsafe_allow_html=True,
-        )
+        badges.append((f"{warn_count} Warning", "warn"))
+    render_badge_row(badges)
 
     table_rows = [
         {
@@ -236,15 +216,12 @@ def render_config_audit_section(
     )
 
     badges = [
-        render_badge(f"{high_cnt} High Risk", "deny" if high_cnt else "neutral"),
-        render_badge(f"{med_cnt} Medium Risk", "warn" if med_cnt else "neutral"),
-        render_badge(f"{low_cnt} Low Risk", "info" if low_cnt else "neutral"),
-        render_badge(f"{orphan_cnt} Orphan Objects", "warn" if orphan_cnt else "allow"),
+        (f"{high_cnt} High Risk", "deny" if high_cnt else "neutral"),
+        (f"{med_cnt} Medium Risk", "warn" if med_cnt else "neutral"),
+        (f"{low_cnt} Low Risk", "info" if low_cnt else "neutral"),
+        (f"{orphan_cnt} Orphan Objects", "warn" if orphan_cnt else "allow"),
     ]
-    st.markdown(
-        f'<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">{"".join(badges)}</div>',
-        unsafe_allow_html=True,
-    )
+    render_badge_row(badges, spacer="md")
 
     safe_host = "".join(
         ch if ch.isalnum() or ch in ("-", "_") else "_"

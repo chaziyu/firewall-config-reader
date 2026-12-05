@@ -6,7 +6,12 @@ from collections import Counter
 from datetime import datetime
 import streamlit as st
 from tsf.smart_search import search
-from views.ui_theme import lazy_tabs, render_section_heading
+from views.ui_theme import (
+    lazy_tabs,
+    render_bar_chart,
+    render_dataframe,
+    render_section_heading,
+)
 
 
 def event(row):
@@ -83,13 +88,14 @@ def render(state, mode: str | None = None):
         st.metric("Returned events", len(filtered))
         counts = Counter(r["Timestamp"][:13] for r in filtered if r["Timestamp"])
         if counts:
-            st.bar_chart(
+            render_bar_chart(
                 {"Hour": sorted(counts), "Events": [counts[k] for k in sorted(counts)]},
                 x="Hour",
                 y="Events",
+                zoom_key="tsf_review_zoom",
             )
         ordered = sorted(filtered, key=lambda r: (not bool(r["Timestamp"]), r["Timestamp"]))[:1000]
-        st.dataframe(ordered, hide_index=True, width="stretch")
+        render_dataframe(ordered)
 
         jumpable = [r for r in ordered if r.get("File") in state.file_index]
         if jumpable:

@@ -62,15 +62,7 @@ def render_raw(st, old, new, old_name, new_name, signature=None):
         cls = "missing" if n is None else status.lower()
         return '<div class="line '+cls+'"><span class="num">'+(str(n) if n is not None else '')+'</span><span class="code">'+html.escape(value)+'</span></div>'
     body = "".join('<div class="pair">'+cell(i,a,s)+cell(j,b,s)+'</div>' for i,a,j,b,s in rows[(page-1)*size:page*size])
-    components.html("""<style>
-    *{box-sizing:border-box}body{margin:0;background:#fff;color:#17202a;font:13px Consolas,monospace}
-    .scroll{height:720px;overflow:auto;border:1px solid #aab4c0}
-    .pair,.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-    .head{position:sticky;top:0;z-index:1;background:#e7edf4;font-weight:bold}
-    .head div{padding:10px;overflow-wrap:anywhere;border-right:1px solid #aab4c0}
-    .line{display:flex;min-height:21px;border-right:1px solid #aab4c0;line-height:1.5}
-    .num{flex:0 0 52px;text-align:right;padding:0 8px;color:#64748b;background:#edf1f5;user-select:none}
-    .code{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;padding:0 6px}
-    .added{background:#dcfce7;color:#166534}.removed{background:#fee2e2;color:#991b1b}
-    .modified{background:#fef3c7;color:#92400e}.missing{background:#e5e7eb}
-    </style><div class="scroll"><div class="head"><div>OLD · """+html.escape(old_name)+"</div><div>NEW · "+html.escape(new_name)+"</div></div>"+body+"</div>",height=725,scrolling=False)
+    from views.ui_theme import build_raw_compare_iframe_css, get_theme_mode
+
+    iframe_css = build_raw_compare_iframe_css(get_theme_mode())
+    components.html(iframe_css + '<div class="scroll"><div class="head"><div>OLD · '+html.escape(old_name)+"</div><div>NEW · "+html.escape(new_name)+"</div></div>"+body+"</div>",height=725,scrolling=False)

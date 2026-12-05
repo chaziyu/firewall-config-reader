@@ -3,7 +3,12 @@
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
-from views.ui_theme import get_interface_category_colors, render_color_legend, render_section_heading
+from views.ui_theme import (
+    get_interface_category_colors,
+    render_color_legend,
+    render_section_heading,
+    render_spacer,
+)
 
 
 def render_interface_table(rows: list, vendor: str):
@@ -46,7 +51,7 @@ def render_interface_table(rows: list, vendor: str):
         ],
         align="flex-start",
     )
-    st.markdown("<div style='margin-bottom:8px'></div>", unsafe_allow_html=True)
+    render_spacer("sm")
 
     total = len([r for r in rows if r.get("Type", "").lower() != "zone"])
     enabled = len(

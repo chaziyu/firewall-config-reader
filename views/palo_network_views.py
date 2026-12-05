@@ -11,6 +11,7 @@ from views.ui_theme import (
     lazy_tabs,
     render_color_legend,
     render_section_heading,
+    render_spacer,
 )
 
 
@@ -330,7 +331,7 @@ def _render_pa_net_tab(parser: PaloNetworkParser, tab: str) -> None:
                     "Medium": "#193524" if is_dark else "#e8f8f0",
                 }
                 render_color_legend(list(qos_colors.items()), align="flex-start")
-                st.markdown("<div style='margin-bottom:6px'></div>", unsafe_allow_html=True)
+                render_spacer("sm")
 
                 for prof in profiles:
                     with st.expander(f"**{prof['name']}**"):

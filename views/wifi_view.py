@@ -7,18 +7,14 @@ from views.ui_theme import (
     get_palette,
     get_theme_mode,
     lazy_tabs,
-    render_badge,
+    render_kv_badge,
     render_section_heading,
 )
 
 
 def _toggle_badge(label, value):
     on = str(value).lower() in ["enable", "on", "1", "true"]
-    badge = render_badge("ON" if on else "OFF", "allow" if on else "deny")
-    st.markdown(
-        f'<div class="fw-kv-row"><span class="fw-kv-label">{label}</span>{badge}</div>',
-        unsafe_allow_html=True,
-    )
+    render_kv_badge(label, "ON" if on else "OFF", "allow" if on else "deny")
 
 
 def render_wifi(parser):

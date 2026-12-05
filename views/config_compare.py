@@ -2,11 +2,11 @@
 from collections import Counter
 from io import BytesIO
 import hashlib
-import html
 import pandas as pd
 import streamlit as st
 from parsers.config_compare import compare
 from views.raw_compare import render_raw
+from views.ui_theme import render_diff_table
 
 COLORS = {"Added": "DCFCE7", "Removed": "FEE2E2", "Modified": "FEF3C7", "Unchanged": "F1F5F9"}
 INK = {"Added": "166534", "Removed": "991B1B", "Modified": "92400E", "Unchanged": "334155"}
@@ -133,16 +133,7 @@ def render_comparison(sanitize_upload):
         page_size = 100
         pages = max(1, (len(filtered) + page_size - 1) // page_size)
         page = st.number_input("Page", min_value=1, max_value=pages, value=1, key="comparison_page_" + str(pages))
-        def cell(value, status, missing=False):
-            color = "F8FAFC" if missing else COLORS[status]
-            ink = "64748B" if missing else INK[status]
-            return f'<td style="background:#{color};color:#{ink};padding:9px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;font-family:monospace">{html.escape(value or "—")}</td>'
-        body = []
-        for r in filtered[(page-1)*page_size:page*page_size]:
-            status = r["Status"]
-            label = html.escape(r["Path"] + " / " + r["Field"])
-            body.append(f'<tr><td colspan="2" style="padding:7px;background:#24364b;color:white;overflow-wrap:anywhere">{html.escape(status)} · {label}</td></tr><tr>' + cell(r["Before"], status, status == "Added") + cell(r["After"], status, status == "Removed") + "</tr>")
-        st.markdown('<div style="overflow:auto"><table style="width:100%;table-layout:fixed;border-collapse:collapse"><thead><tr><th style="width:50%">Old configuration</th><th style="width:50%">New configuration</th></tr></thead><tbody>' + "".join(body) + "</tbody></table></div>", unsafe_allow_html=True)
+        render_diff_table(filtered[(page-1)*page_size:page*page_size])
     @st.fragment
     def export_panel():
         st.subheader("Export configuration report")

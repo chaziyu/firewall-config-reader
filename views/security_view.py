@@ -6,6 +6,7 @@ from views.ui_theme import (
     get_palette,
     get_theme_mode,
     lazy_tabs,
+    render_pill_toggle_display,
     render_section_heading,
     render_toggle,
 )
@@ -35,24 +36,12 @@ def _show_table(
 
 def _feature_set_badge(feature_set):
     """Display a theme-aware flow/proxy segmented indicator."""
-    pal = get_palette()
-    is_dark = get_theme_mode() == "dark"
     is_flow = feature_set.lower() in ["flow", "flow-based", ""]
-
-    flow_bg = pal["info"] if is_flow else pal["surface_alt"]
-    flow_fg = ("#0c1624" if is_dark else "#ffffff") if is_flow else pal["text_muted"]
-    proxy_bg = pal["accent"] if not is_flow else pal["surface_alt"]
-    proxy_fg = "#ffffff" if not is_flow else pal["text_muted"]
-
-    st.markdown(
-        f'<div style="display:inline-flex;border:1px solid {pal["border"]};'
-        f'border-radius:999px;overflow:hidden;margin:4px 0 10px 0;background:{pal["surface_alt"]}">'
-        f'<span style="background:{flow_bg};color:{flow_fg};padding:4px 14px;font-size:12px;'
-        f'font-weight:{"700" if is_flow else "500"}">Flow-based</span>'
-        f'<span style="background:{proxy_bg};color:{proxy_fg};padding:4px 14px;font-size:12px;'
-        f'font-weight:{"700" if not is_flow else "500"}">Proxy-based</span>'
-        f"</div>",
-        unsafe_allow_html=True,
+    render_pill_toggle_display(
+        [
+            ("Flow-based", is_flow, "info"),
+            ("Proxy-based", not is_flow, "accent"),
+        ]
     )
 
 

@@ -91,15 +91,14 @@ def _render_ha(parser):
             pls = "shutdown"
             mfhd = "1"
 
-        pls_color = "var(--fw-warning)" if pls.lower() == "auto" else "var(--fw-success)"
+        pls_tone = "warn" if pls.lower() == "auto" else "ok"
         c1, c2 = st.columns(2)
         with c1:
-            st.markdown(
-                f'<div class="fw-kv-row">'
-                f'<span class="fw-kv-label">Passive Link State <small>(default: Shutdown)</small></span>'
-                f'<span style="color:{pls_color};font-weight:700">{pls.upper()}</span>'
-                f"</div>",
-                unsafe_allow_html=True,
+            render_kv(
+                "Passive Link State",
+                pls.upper(),
+                label_hint="default: Shutdown",
+                value_tone=pls_tone,
             )
         with c2:
             _kv("Monitor Fail Hold Down (min)", mfhd + " (default: 1)")

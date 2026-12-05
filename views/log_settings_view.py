@@ -18,21 +18,15 @@ import io
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
-from views.ui_theme import get_palette, lazy_tabs, render_section_heading
-
-# ── theme-aware palette ──────────────────────────────────────────────────────
-
-
-def _palette():
-    """Return a dict of colors with sufficient contrast for the active theme."""
-    p = get_palette()
-    return {
-        "text": p["text"],
-        "text_dim": p["text_muted"],
-        "card_bg": p["surface"],
-        "card_border": p["border"],
-        "accent": p["accent"],
-    }
+from views.ui_theme import (
+    lazy_tabs,
+    render_label_upper,
+    render_log_category_row,
+    render_log_risk_card,
+    render_log_status_row,
+    render_section_heading,
+    render_spacer,
+)
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -43,28 +37,7 @@ def _on(v: str) -> bool:
 
 
 def _toggle_row(label: str, value: str, hint: str = ""):
-    pal = _palette()
-    on = _on(value)
-    # ON/OFF badge colors stay the same in both themes (green/red read fine
-    # on both light and dark backgrounds since they carry their own fill).
-    color = "#3fb950" if on else "#f85149"
-    text = "ON" if on else "OFF"
-    hint_html = (
-        f'<div style="font-size:11px;color:{pal["text_dim"]};margin-top:1px">{hint}</div>'
-        if hint
-        else ""
-    )
-    st.markdown(
-        f'<div style="display:flex;justify-content:space-between;align-items:center;'
-        f"padding:10px 14px;margin:4px 0;border-radius:10px;"
-        f'background:{pal["card_bg"]};border:1px solid {pal["card_border"]}">'
-        f'<div><span style="color:{pal["text"]};font-size:13px;font-weight:500">{label}</span>'
-        f"{hint_html}</div>"
-        f'<span style="color:{color};font-weight:800;font-size:12px;padding:4px 12px;'
-        f"border-radius:20px;background:{color}22;border:1px solid {color}55;"
-        f'white-space:nowrap">{text}</span></div>',
-        unsafe_allow_html=True,
-    )
+    render_log_status_row(label, _on(value), hint)
 
 
 def _section(icon: str, title: str):
@@ -72,12 +45,7 @@ def _section(icon: str, title: str):
 
 
 def _card(title: str):
-    pal = _palette()
-    st.markdown(
-        f'<div style="font-size:11px;color:{pal["text_dim"]};font-weight:700;'
-        f'text-transform:uppercase;letter-spacing:.6px;margin:14px 0 5px">{title}</div>',
-        unsafe_allow_html=True,
-    )
+    render_label_upper(title)
 
 
 def _csv_dl(rows: list, fname: str, key: str):
@@ -92,50 +60,11 @@ def _csv_dl(rows: list, fname: str, key: str):
 
 # ── Threat level badge row ──────────────────────────────────────────────────────
 
-# Foreground/background pairs for each level badge. These already carry
-# their own fill colors (not relying on page background for contrast), so
-# they work in both themes as-is — left unchanged.
-_FG = {
-    "Off": "#95a5a6",
-    "Low": "#3498db",
-    "Medium": "#f39c12",
-    "High": "#e67e22",
-    "Critical": "#e74c3c",
-}
-_BG = {
-    "Off": "#2c3e50",
-    "Low": "#1a2a3a",
-    "Medium": "#3a2a0c",
-    "High": "#3a1e0c",
-    "Critical": "#3a0c0c",
-}
 _LVL = ["Off", "Low", "Medium", "High", "Critical"]
 
 
 def _level_row(label: str, chosen: str):
-    pal = _palette()
-    badges = ""
-    for lv in _LVL:
-        fg, bg = _FG.get(lv, "#95a5a6"), _BG.get(lv, "#2c3e50")
-        if lv == chosen:
-            s = (
-                f"background:{fg};color:white;border:2px solid {fg};"
-                f"transform:scale(1.08);font-weight:800;box-shadow:0 0 8px {fg}55;"
-            )
-        else:
-            s = f"background:{bg};color:{fg};border:1px solid {fg}33;opacity:0.40;font-weight:600;"
-        badges += (
-            f'<span style="{s}padding:3px 9px;border-radius:10px;'
-            f'font-size:11px;margin:0 2px;display:inline-block">{lv}</span>'
-        )
-    st.markdown(
-        f'<div style="display:flex;align-items:center;justify-content:space-between;'
-        f"padding:8px 12px;margin:3px 0;border-radius:9px;"
-        f'background:{pal["card_bg"]};border:1px solid {pal["card_border"]}">'
-        f'<span style="color:{pal["text"]};font-size:13px;min-width:240px">{label}</span>'
-        f'<div style="display:flex;flex-wrap:nowrap;gap:1px">{badges}</div></div>',
-        unsafe_allow_html=True,
-    )
+    render_log_category_row(label, _LVL, chosen)
 
 
 # ── LOG SETTINGS sub-tab ───────────────────────────────────────────────────────
@@ -178,7 +107,7 @@ def _log_settings_tab(fg):
     _toggle_row("Memory", v, "Memory logging — enabled by default")
     rows.append({"Section": "Local Logs", "Setting": "Memory", "Value": v})
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    render_spacer("md")
     # Searchable summary table + CSV
     with st.expander("📄 View as table / export"):
         st_table(rows, key="log_settings_tbl", export_filename="fg_log_settings.csv")
@@ -318,23 +247,16 @@ def _threat_weight_tab(fg):
     _section("⚖️", "Risk Level Values")
     lmap = tw.get("level", {})
     rdefs = [
-        ("Low", "#3498db", lmap.get("low", "5")),
-        ("Medium", "#f39c12", lmap.get("medium", "10")),
-        ("High", "#e67e22", lmap.get("high", "30")),
-        ("Critical", "#e74c3c", lmap.get("critical", "50")),
+        ("Low", lmap.get("low", "5")),
+        ("Medium", lmap.get("medium", "10")),
+        ("High", lmap.get("high", "30")),
+        ("Critical", lmap.get("critical", "50")),
     ]
-    for col, (name, color, val) in zip(st.columns(4), rdefs):
-        col.markdown(
-            f'<div style="background:{color}22;border:2px solid {color}66;'
-            f'border-radius:14px;padding:18px 12px;text-align:center">'
-            f'<div style="font-size:30px;font-weight:900;color:{color}">{val}</div>'
-            f'<div style="font-size:12px;color:{color};font-weight:700;'
-            f'margin-top:5px;text-transform:uppercase">{name}</div></div>',
-            unsafe_allow_html=True,
-        )
+    for col, (name, val) in zip(st.columns(4), rdefs):
+        render_log_risk_card(name, str(val), name, container=col)
         export.append({"Section": "Risk Levels", "Item": name, "Level": val})
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    render_spacer("md")
     # Searchable table + CSV
     with st.expander("📄 View full threat weight as table / export"):
         st_table(export, key="tw_full_tbl", export_filename="fg_threat_weight.csv")

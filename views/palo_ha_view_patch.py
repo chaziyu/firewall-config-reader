@@ -7,14 +7,7 @@ Usage in palo_device_views.py (or wherever HA is rendered):
     render_ha_patched(ha_data)
 """
 import streamlit as st
-from views.ui_theme import render_kv, render_status_card
-
-
-def _toggle(val: str) -> str:
-    on = str(val).lower() in ("yes", "enable", "true", "1", "enabled")
-    cls = "fw-status-on" if on else "fw-status-off"
-    label = "Enabled" if on else "Disabled"
-    return f'<span class="{cls}">{label}</span>'
+from views.ui_theme import render_kv, render_status_card, render_toggle_inline
 
 
 def _kv(label: str, value: str):
@@ -51,11 +44,10 @@ def render_ha_patched(ha: dict):
             c1, c2 = st.columns(2)
             with c1:
                 pls = ap.get("passive_link_state", "shutdown")
-                pls_color = "var(--fw-warning)" if pls.lower() == "auto" else "var(--fw-success)"
-                st.markdown(
-                    f'<div class="fw-kv-row"><span class="fw-kv-label">Passive Link State</span>'
-                    f'<span style="color:{pls_color};font-weight:600">{pls.upper()}</span></div>',
-                    unsafe_allow_html=True,
+                render_kv(
+                    "Passive Link State",
+                    pls.upper(),
+                    value_tone="warn" if pls.lower() == "auto" else "ok",
                 )
             with c2:
                 _kv("Monitor Fail Hold-Down (min)",
@@ -77,11 +69,7 @@ def render_ha_patched(ha: dict):
     lmon = ha.get("link_monitoring", {})
     with st.expander("📡 Link Monitoring", expanded=True):
         enabled = lmon.get("enabled", "yes")
-        st.markdown(
-            f'Link Monitoring: {_toggle(enabled)} '
-            f'<span style="font-size:12px;color:var(--fw-text-muted)">(PAN-OS default: Enabled)</span>',
-            unsafe_allow_html=True,
-        )
+        render_toggle_inline("Link Monitoring", enabled, "PAN-OS default: Enabled")
         _kv("Failure Condition", lmon.get("failure_condition","any").upper())
         groups = lmon.get("groups", [])
         if groups:
@@ -98,11 +86,7 @@ def render_ha_patched(ha: dict):
     pmon = ha.get("path_monitoring", {})
     with st.expander("🛤️ Path Monitoring", expanded=True):
         enabled = pmon.get("enabled", "yes")
-        st.markdown(
-            f'Path Monitoring: {_toggle(enabled)} '
-            f'<span style="font-size:12px;color:var(--fw-text-muted)">(PAN-OS default: Enabled)</span>',
-            unsafe_allow_html=True,
-        )
+        render_toggle_inline("Path Monitoring", enabled, "PAN-OS default: Enabled")
         _kv("Failure Condition", pmon.get("failure_condition","any").upper())
         groups = pmon.get("groups", [])
         if groups:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from html import escape
 import streamlit as st
 
 from utils.config_adapters import build_fortigate_bundle, build_paloalto_bundle
@@ -20,7 +19,7 @@ from views.audit_cards import (
     render_lifecycle_section,
 )
 from views.ui_theme import (
-    render_badge,
+    render_badge_card,
     render_hero_card,
     render_kv_card,
     render_section_heading,
@@ -74,14 +73,7 @@ def _cached_pa_config_audit(
 
 def _render_badges_card(title: str, badges: list[tuple[str, str]]) -> None:
     """Render a compact card containing status/feature pill badges."""
-    badge_html = "".join(render_badge(label, tone) for label, tone in badges)
-    st.markdown(
-        f'<div class="fw-card" style="padding:12px 14px">'
-        f'<div class="fw-card-title" style="margin-bottom:8px">{escape(title)}</div>'
-        f'<div style="display:flex;flex-wrap:wrap;gap:8px">{badge_html}</div>'
-        f"</div>",
-        unsafe_allow_html=True,
-    )
+    render_badge_card(title, badges)
 
 
 def _render_ha_block(ha_summary: dict) -> None:

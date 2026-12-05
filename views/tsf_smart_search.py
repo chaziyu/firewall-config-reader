@@ -3,7 +3,7 @@ import csv
 import io
 import streamlit as st
 from tsf.smart_search import search
-from views.ui_theme import lazy_tabs, render_section_heading
+from views.ui_theme import lazy_tabs, render_dataframe, render_section_heading
 
 PRESETS = {"Custom":"", "System":"error, failed, timeout", "HA":"failover, suspended, synchronization",
            "VPN":"IKE, negotiation, mismatch", "GlobalProtect":"portal, gateway, authentication",
@@ -91,10 +91,8 @@ def render_smart_search(state):
                         from views.tsf_explorer import open_in_explorer
                         open_in_explorer(state, r["File"], int(r["Line"] or 0))
     else:
-        st.dataframe(
-            [{k: v for k, v in r.items() if k != "Context"} for r in page_rows],
-            hide_index=True,
-            width="stretch",
+        render_dataframe(
+            [{k: v for k, v in r.items() if k != "Context"} for r in page_rows]
         )
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=["File","Line","Text","Context"])

@@ -8,8 +8,9 @@ from views.ui_theme import (
     get_palette,
     get_theme_mode,
     lazy_tabs,
-    render_badge,
+    render_kv_badge,
     render_section_heading,
+    render_tile_badge,
 )
 
 
@@ -260,14 +261,11 @@ def render_pa_objects(parser: PaloObjectsParser):
                     cols = st.columns(len(perm_cols))
                     for col, perm in zip(cols, perm_cols):
                         val = row[perm]
-                        badge_html = render_badge(
-                            val, "allow" if val != "None" else "neutral"
-                        )
-                        col.markdown(
-                            f'<div style="text-align:center;padding:6px">'
-                            f'<div style="font-size:10.5px;color:var(--fw-text-muted);margin-bottom:4px">{perm}</div>'
-                            f"{badge_html}</div>",
-                            unsafe_allow_html=True,
+                        render_tile_badge(
+                            perm,
+                            val,
+                            "allow" if val != "None" else "neutral",
+                            container=col,
                         )
 
         sp_tab = lazy_tabs(
@@ -450,14 +448,10 @@ def render_pa_objects(parser: PaloObjectsParser):
                         for k in [k for k in row if k.startswith("SFP")]:
                             val = row[k]
                             label = k.replace("SFP - ", "")
-                            badge_html = render_badge(
-                                val, "deny" if val.lower() == "yes" else "allow"
-                            )
-                            st.markdown(
-                                f'<div class="fw-kv-row">'
-                                f'<span class="fw-kv-label">{label}</span>'
-                                f"{badge_html}</div>",
-                                unsafe_allow_html=True,
+                            render_kv_badge(
+                                label,
+                                val,
+                                "deny" if val.lower() == "yes" else "allow",
                             )
                     with c2:
                         st.markdown("**SSL Protocol Settings**")

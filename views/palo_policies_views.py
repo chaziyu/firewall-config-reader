@@ -4,19 +4,24 @@ import streamlit as st
 import pandas as pd
 from parsers.palo_policies import PaloPoliciesParser
 from views.table_utils import st_table
-from views.ui_theme import get_palette, lazy_tabs, render_status_card
+from views.ui_theme import (
+    get_palette,
+    lazy_tabs,
+    render_badge_row,
+    render_callout,
+    render_status_card,
+)
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
 
 def _legend():
-    st.markdown(
-        '<div style="display:flex;gap:12px;margin-bottom:8px;font-size:12px;flex-wrap:wrap">'
-        '<span class="fw-badge fw-badge-neutral">Enabled</span>'
-        '<span class="fw-badge fw-badge-deny">Disabled</span>'
-        '<span class="fw-badge fw-badge-info">Panorama</span>'
-        "</div>",
-        unsafe_allow_html=True,
+    render_badge_row(
+        [
+            ("Enabled", "neutral"),
+            ("Disabled", "deny"),
+            ("Panorama", "info"),
+        ]
     )
 
 
@@ -67,11 +72,12 @@ def _show_policy(rows, key: str, label: str = ""):
 @st.fragment
 def _test_match_widget(parser, policy_type):
     with st.expander("🔍 Policy Lookup", expanded=False):
-        st.markdown(
-            '<div style="font-size:13px;color:var(--fw-text-muted);margin-bottom:10px">'
-            "Evaluated <b>top-to-bottom</b> across matching zones, interfaces, addresses, and service. "
-            "First match wins.</div>",
-            unsafe_allow_html=True,
+        render_callout(
+            [
+                ("Evaluated ", False),
+                ("top-to-bottom", True),
+                (" across matching zones, interfaces, addresses, and service. First match wins.", False),
+            ]
         )
         zones = ["any"] + parser.get_zones_list()
         intfs = ["any"] + (getattr(parser, "get_interfaces_list", lambda: [])())

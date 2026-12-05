@@ -1,6 +1,8 @@
 import hashlib
+import io
 import os
 import unittest
+import zipfile
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -215,3 +217,61 @@ class TestUnifiedUI(unittest.TestCase):
             at.session_state["pa_obj_sp_sub"] = sp_tab
             at.run()
             self.assertFalse(at.exception, f"PA Security subtab {sp_tab} failed: {at.exception}")
+
+    def test_tsf_explorer_and_log_analyzer_fragments(self) -> None:
+        from tsf.extractor import cleanup_session, validate_and_extract
+        from tsf.indexer import build_file_index, drop_index
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("dir1/sample.log", "\n".join(f"line {i} ok" for i in range(600)))
+
+        res = validate_and_extract(buf.getvalue(), filename="sample_tsf.zip")
+        self.assertTrue(res.success, res.error)
+        build_file_index(res.session_id, res.session_path)
+        try:
+            at = AppTest.from_file(APP_PATH, default_timeout=15)
+            at.session_state["tsf_session_id"] = res.session_id
+            at.session_state["tsf_filename"] = "sample_tsf.zip"
+            at.session_state["vendor"] = "TSF"
+            at.session_state["tsf_section"] = "File Explorer"
+            at.run()
+            self.assertFalse(at.exception, f"TSF Explorer initial render failed: {at.exception}")
+
+            at.button(key="dir_dir1").click().run()
+            self.assertFalse(at.exception, f"TSF folder expand failed: {at.exception}")
+
+            at.button(key="file_dir1/sample.log").click().run()
+            self.assertFalse(at.exception, f"TSF file open failed: {at.exception}")
+
+            at.button(key="tsf_page_next").click().run()
+            self.assertFalse(at.exception, f"TSF pagination failed: {at.exception}")
+            self.assertEqual(at.session_state["tsf_page"], 1)
+        finally:
+            drop_index(res.session_id)
+            cleanup_session(res.session_id)
+
+        at_log = AppTest.from_file(APP_PATH, default_timeout=15)
+        at_log.session_state["workspace_mode"] = "Log Analyzer"
+        at_log.session_state["readable_root"] = "standalone"
+        at_log.session_state["readable_result"] = (
+            [
+                {
+                    "File": "a.log",
+                    "Timestamp": "2026-01-01 00:00:00",
+                    "Level": "info",
+                    "Category": "System",
+                    "Event": "ok",
+                    "State": "",
+                    "Source": "",
+                    "Destination": "",
+                    "Session": "",
+                    "Trace": "",
+                    "Line": 1,
+                    "Text": "line 1 ok",
+                }
+            ],
+            False,
+        )
+        at_log.run()
+        self.assertFalse(at_log.exception, f"Log Analyzer fragment failed: {at_log.exception}")

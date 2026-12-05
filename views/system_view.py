@@ -13,10 +13,11 @@ from views.ui_theme import (
     get_palette,
     get_theme_mode,
     lazy_tabs,
-    render_badge,
     render_kv,
+    render_mode_tile,
     render_section_heading,
     render_status_card,
+    render_tile_badge,
     render_toggle,
 )
 
@@ -39,7 +40,6 @@ def _toggle(label, value):
 
 
 def _scope_selector(current_scope):
-    pal = _palette()
     scopes = [
         ("off", "Off"),
         ("admin", "Admin"),
@@ -48,15 +48,7 @@ def _scope_selector(current_scope):
     ]
     cols = st.columns(len(scopes))
     for col, (val, label) in zip(cols, scopes):
-        is_sel = current_scope.lower() == val
-        bg = pal["sel_bg"] if is_sel else pal["unsel_bg"]
-        fg = "white" if is_sel else pal["unsel_fg"]
-        col.markdown(
-            f'<div style="background:{bg};color:{fg};border-radius:8px;padding:10px;'
-            f'text-align:center;font-weight:{"bold" if is_sel else "normal"};font-size:13px">'
-            f'{label}{"  ✓" if is_sel else ""}</div>',
-            unsafe_allow_html=True,
-        )
+        render_mode_tile(label, active=(current_scope.lower() == val), container=col)
 
 
 def _render_sys_tab(parser, tab: str) -> None:
@@ -119,13 +111,7 @@ def _render_sys_tab(parser, tab: str) -> None:
                             if val == "Read/Write"
                             else ("info" if val == "Read" else "neutral")
                         )
-                        badge_html = render_badge(val, tone)
-                        col.markdown(
-                            f'<div style="text-align:center;padding:6px 2px">'
-                            f'<div style="font-size:10.5px;color:var(--fw-text-muted);margin-bottom:4px">{perm}</div>'
-                            f"{badge_html}</div>",
-                            unsafe_allow_html=True,
-                        )
+                        render_tile_badge(perm, val, tone, container=col)
 
     # ── Settings ──────────────────────────────────────────────
     elif tab == "Settings":
