@@ -50,16 +50,15 @@ def page_controls(st, total, size, key, page, pages, noun="rows"):
     def go(target):
         st.session_state[key] = target
     prev_col, info_col, next_col = st.columns([1, 4, 1], vertical_alignment="center")
-    prev_col.button("‹ Previous", key=key + "_prev", disabled=page <= 1, on_click=go, args=(page - 1,), use_container_width=True)
+    prev_col.button("‹ Previous", key=key + "_prev", disabled=page <= 1, on_click=go, args=(page - 1,), width="stretch")
     start = (page - 1) * size + 1 if total else 0
     end = min(page * size, total)
     from views.ui_theme import render_centered_caption
     with info_col:
         render_centered_caption(f"Showing {start:,}–{end:,} of {total:,} {noun} · Page {page} of {pages}")
-    next_col.button("Next ›", key=key + "_next", disabled=page >= pages, on_click=go, args=(page + 1,), use_container_width=True)
+    next_col.button("Next ›", key=key + "_next", disabled=page >= pages, on_click=go, args=(page + 1,), width="stretch")
 
 def render_raw(st, old, new, old_name, new_name, signature=None, only=None):
-    import streamlit.components.v1 as components
     try:
         cached = st.session_state.get("raw_comparison_cache")
         if signature is not None and cached and cached[0] == signature:
@@ -86,6 +85,6 @@ def render_raw(st, old, new, old_name, new_name, signature=None, only=None):
     from views.ui_theme import build_raw_compare_iframe_css, get_theme_mode
 
     iframe_css = build_raw_compare_iframe_css(get_theme_mode())
-    components.html(iframe_css + '<div class="scroll"><div class="head"><div>OLD · '+html.escape(old_name)+"</div><div>NEW · "+html.escape(new_name)+"</div></div>"+body+"</div>",height=725,scrolling=False)
+    st.iframe(iframe_css + '<div class="scroll"><div class="head"><div>OLD · '+html.escape(old_name)+"</div><div>NEW · "+html.escape(new_name)+"</div></div>"+body+"</div>",height=725)
     if pages > 1:
         page_controls(st, len(rows), size, page_key, page, pages, noun="lines")

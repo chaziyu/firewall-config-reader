@@ -89,7 +89,7 @@ def render_comparison(sanitize_upload):
     ready = bool(before and after)
     too_big = ready and (before.size > 50 * 1024**2 or after.size > 50 * 1024**2)
     run_col, hint_col = st.columns([1.2, 3], vertical_alignment="center")
-    run = run_col.button("Compare configurations", key="compare_run", type="primary", icon=":material/compare_arrows:", disabled=not ready or too_big, use_container_width=True)
+    run = run_col.button("Compare configurations", key="compare_run", type="primary", icon=":material/compare_arrows:", disabled=not ready or too_big, width="stretch")
     if not ready:
         hint_col.caption("Upload both the old and new configuration to enable comparison.")
         for key in ("comparison_result", "comparison_excel", "raw_comparison_cache"):
