@@ -105,6 +105,12 @@ def _build_app_css(mode: str) -> str:
     selected = pal["selected"]
     code_bg = pal["code_bg"]
     sidebar_toggle_color = "#ffffff" if mode == "dark" else "#000000"
+    diff_del_fg = "#ff7b72" if mode == "dark" else "#cf222e"
+    diff_ins_fg = "#7ee787" if mode == "dark" else "#1a7f37"
+    code_comment_fg = "#9b96b4" if mode == "dark" else "#5b5572"
+    code_tag_fg = "#a5d6ff" if mode == "dark" else "#0550ae"
+    code_attr_fg = "#d2a8ff" if mode == "dark" else "#6f42c1"
+    code_str_fg = "#7ee787" if mode == "dark" else "#116329"
 
     return f"""
     <style>
@@ -745,11 +751,42 @@ def _build_app_css(mode: str) -> str:
         border-radius: 8px !important;
     }}
     [data-testid="stCode"] code,
-    [data-testid="stMarkdownContainer"] pre code {{
+    [data-testid="stCode"] code span,
+    [data-testid="stMarkdownContainer"] pre code,
+    [data-testid="stMarkdownContainer"] pre code span {{
         background: transparent !important;
         color: {text} !important;
         border: none !important;
         padding: 0 !important;
+        opacity: 1 !important;
+    }}
+    [data-testid="stCode"] .token.deleted,
+    [data-testid="stCode"] .token.deleted-sign,
+    [data-testid="stCode"] .token.deleted span {{
+        color: {diff_del_fg} !important;
+    }}
+    [data-testid="stCode"] .token.inserted,
+    [data-testid="stCode"] .token.inserted-sign,
+    [data-testid="stCode"] .token.inserted span {{
+        color: {diff_ins_fg} !important;
+    }}
+    [data-testid="stCode"] .token.coord,
+    [data-testid="stCode"] .token.prefix {{
+        color: {accent_soft} !important;
+    }}
+    [data-testid="stCode"] .token.comment {{
+        color: {code_comment_fg} !important;
+    }}
+    [data-testid="stCode"] .token.tag,
+    [data-testid="stCode"] .token.keyword {{
+        color: {code_tag_fg} !important;
+    }}
+    [data-testid="stCode"] .token.attr-name {{
+        color: {code_attr_fg} !important;
+    }}
+    [data-testid="stCode"] .token.attr-value,
+    [data-testid="stCode"] .token.string {{
+        color: {code_str_fg} !important;
     }}
 
     /* ── Tabs (compact single/secondary level) ───────── */
@@ -853,6 +890,25 @@ def _build_app_css(mode: str) -> str:
         color: #ffffff !important;
     }}
 
+    /* ── Widget labels, Checkboxes & Toggles ─────────── */
+    [data-testid="stWidgetLabel"],
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stWidgetLabel"] span,
+    [data-testid="stWidgetLabel"] label {{
+        color: {text_muted} !important;
+        opacity: 1 !important;
+    }}
+    [data-testid="stCheckbox"] label,
+    [data-testid="stCheckbox"] label p,
+    [data-testid="stCheckbox"] label span,
+    [data-testid="stCheckbox"] [data-testid="stMarkdownContainer"] p,
+    [data-testid="stToggle"] label,
+    [data-testid="stToggle"] label p,
+    [data-testid="stToggle"] label span {{
+        color: {text} !important;
+        opacity: 1 !important;
+    }}
+
     /* ── Selectbox / Input ───────────────────────────── */
     [data-testid="stSelectbox"], [data-testid="stTextInput"] {{
         border-radius: 8px !important;
@@ -939,8 +995,11 @@ def _build_app_css(mode: str) -> str:
     }}
 
     /* ── Caption / small text ────────────────────────── */
-    [data-testid="stCaptionContainer"] {{
+    [data-testid="stCaptionContainer"],
+    [data-testid="stCaptionContainer"] p,
+    [data-testid="stCaptionContainer"] span {{
         color: {text_muted} !important;
+        opacity: 1 !important;
         font-size: 12px !important;
         margin-bottom: 0 !important;
     }}
@@ -1161,6 +1220,9 @@ def _unload_active_session():
         "readable_result",
         "readable_root",
         "log_report",
+        "sanitizer_result",
+        "sanitizer_use_loaded",
+        "sanitizer_file_uploader",
         "workspace_mode_select",
         "workspace_mode_radio",
     ]:
@@ -1170,6 +1232,7 @@ def _unload_active_session():
 WORKSPACE_MODES = [
     "Configuration Reader / TSF",
     "Configuration Comparison",
+    "Configuration Sanitizer",
     "Log Analyzer",
 ]
 
@@ -1268,8 +1331,17 @@ def render_sidebar(
                     st.rerun()
                 _render_theme_toggle()
         else:
+            has_sanitizer_output = (
+                mode == "Configuration Sanitizer"
+                and bool(st.session_state.get("sanitizer_result"))
+            )
             with st.container(key="sidebar_footer"):
-                if not vendor:
+                if vendor or has_sanitizer_output:
+                    btn_label = "New Upload" if vendor == "TSF" else "New Config"
+                    if st.button(btn_label, key="sidebar_unload_btn", width="stretch"):
+                        _unload_active_session()
+                        st.rerun()
+                else:
                     st.caption("Use authorized, sanitized files only.")
                 _render_theme_toggle()
 
@@ -1478,6 +1550,12 @@ def main():
         render_comparison(sanitize_upload)
         return
 
+    if mode == "Configuration Sanitizer":
+        from views.sanitizer_view import render_sanitizer
+
+        render_sanitizer(sanitize_upload)
+        return
+
     if not has_config and not has_tsf:
         uploaded = render_landing()
 
@@ -1538,6 +1616,8 @@ def main():
                     parsers["Dashboard"],
                     device_parser=parsers["Device"],
                     network_parser=parsers["Network"],
+                    policies_parser=parsers["Policies"],
+                    objects_parser=parsers["Objects"],
                 )
             elif section == "Interfaces":
                 from views.palo_network_views import render_pa_interfaces_section

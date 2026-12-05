@@ -8,6 +8,8 @@ from typing import Any, Callable
 
 import streamlit as st
 
+from utils.audit_exports import build_audit_excel
+from utils.config_audit import ConfigAuditReport
 from utils.exposure import probe_exposure_targets
 from utils.user_settings import load_settings
 from views.table_utils import st_table
@@ -211,4 +213,168 @@ def render_exposure_section(
                 key=f"{key_prefix}_probe_table",
                 style_fn=_hl_probe,
                 export_filename=f"{key_prefix}_exposure_probe.csv",
+            )
+
+
+def render_config_audit_section(
+    report: ConfigAuditReport,
+    *,
+    exposure_findings: list[dict[str, Any]] | None = None,
+    key_prefix: str,
+) -> None:
+    """Render tiered policy risk findings, orphan/usage tabs, and PM Excel export."""
+    st.divider()
+    s = report.summary
+    high_cnt = int(s.get("high_risks", 0))
+    med_cnt = int(s.get("medium_risks", 0))
+    low_cnt = int(s.get("low_risks", 0))
+    orphan_cnt = int(s.get("total_orphans", 0))
+
+    render_section_heading(
+        "Configuration Audit & Preventive Maintenance",
+        f"{len(report.policy_risks)} policy finding(s) | {orphan_cnt} orphan object(s)",
+    )
+
+    badges = [
+        render_badge(f"{high_cnt} High Risk", "deny" if high_cnt else "neutral"),
+        render_badge(f"{med_cnt} Medium Risk", "warn" if med_cnt else "neutral"),
+        render_badge(f"{low_cnt} Low Risk", "info" if low_cnt else "neutral"),
+        render_badge(f"{orphan_cnt} Orphan Objects", "warn" if orphan_cnt else "allow"),
+    ]
+    st.markdown(
+        f'<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">{"".join(badges)}</div>',
+        unsafe_allow_html=True,
+    )
+
+    safe_host = "".join(
+        ch if ch.isalnum() or ch in ("-", "_") else "_"
+        for ch in str(report.hostname or "firewall")
+    ).strip("_") or "firewall"
+    def _build_xlsx(_report=report, _exp=exposure_findings) -> bytes:
+        return build_audit_excel(_report, exposure_findings=_exp)
+
+    st.download_button(
+        "Download PM Audit Report (.xlsx)",
+        data=_build_xlsx,
+        file_name=f"{safe_host}_pm_audit_report.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        key=f"{key_prefix}_pm_audit_xlsx",
+        on_click="ignore",
+    )
+
+    if report.object_usage.cycles:
+        st.warning(
+            "Circular group reference(s) detected and safely skipped during expansion: "
+            + "; ".join(report.object_usage.cycles)
+        )
+
+    pal = get_palette()
+    is_dark = get_theme_mode() == "dark"
+    high_bg = pal["row_disabled_bg"]
+    med_bg = "#3d2f18" if is_dark else "#fff3cd"
+    low_bg = "#1d2d44" if is_dark else "#e7f1ff"
+    row_fg = pal["text"]
+
+    def _hl_risk(row):
+        sev = str(row.get("Severity", "")).lower()
+        if sev == "high":
+            return [f"background-color:{high_bg};color:{row_fg}"] * len(row)
+        if sev == "medium":
+            return [f"background-color:{med_bg};color:{row_fg}"] * len(row)
+        if sev == "low":
+            return [f"background-color:{low_bg};color:{row_fg}"] * len(row)
+        return [""] * len(row)
+
+    active_tab = st.radio(
+        "Audit view",
+        ["Policy Risk Findings", "Orphan Objects", "Object Usage Lookup"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key=f"{key_prefix}_audit_view_tab",
+    )
+
+    if active_tab == "Policy Risk Findings":
+        if not report.policy_risks:
+            render_status_card(
+                "No Policy Risk Findings",
+                "All evaluated security policies passed tiered risk and compliance checks.",
+                tone="allow",
+            )
+        else:
+            risk_rows = [
+                {
+                    "Severity": r.severity.upper(),
+                    "Scope": r.scope,
+                    "Rule ID": r.rule_id,
+                    "Rule Name": r.rule_name,
+                    "Finding": r.summary,
+                    "Src Zone": r.src_zones,
+                    "Dst Zone": r.dst_zones,
+                    "Source": r.src_addrs,
+                    "Destination": r.dst_addrs,
+                    "Service": r.services,
+                    "Action": r.action,
+                    "Recommendation": r.recommendation,
+                }
+                for r in report.policy_risks
+            ]
+            st_table(
+                risk_rows,
+                key=f"{key_prefix}_audit_risks_table",
+                style_fn=_hl_risk,
+                export_filename=f"{key_prefix}_policy_risks.csv",
+            )
+
+    elif active_tab == "Orphan Objects":
+        orphans = report.object_usage.orphan_addresses + report.object_usage.orphan_services
+        if not orphans:
+            render_status_card(
+                "No Orphan Objects",
+                "Every defined address and service object is referenced directly or through nested groups.",
+                tone="allow",
+            )
+        else:
+            orphan_rows = [
+                {
+                    "Scope": o.scope,
+                    "Kind": o.kind,
+                    "Name": o.name,
+                    "Type": o.obj_type,
+                    "Value / Members": o.value_or_members,
+                    "Comment": o.comment,
+                }
+                for o in orphans
+            ]
+            st_table(
+                orphan_rows,
+                key=f"{key_prefix}_audit_orphans_table",
+                export_filename=f"{key_prefix}_orphan_objects.csv",
+            )
+
+    else:
+        entries = report.object_usage.entries
+        if not entries:
+            render_status_card(
+                "No Defined Objects",
+                "No custom address or service objects were found in this configuration.",
+                tone="neutral",
+            )
+        else:
+            usage_rows = [
+                {
+                    "Scope": u.scope,
+                    "Kind": u.kind,
+                    "Name": u.name,
+                    "Type": u.obj_type,
+                    "Direct Refs": u.direct_refs,
+                    "Indirect Refs": u.indirect_refs,
+                    "Status": u.status,
+                    "Referenced By": u.referenced_by,
+                }
+                for u in entries
+            ]
+            st_table(
+                usage_rows,
+                key=f"{key_prefix}_audit_usage_table",
+                export_filename=f"{key_prefix}_object_usage.csv",
             )

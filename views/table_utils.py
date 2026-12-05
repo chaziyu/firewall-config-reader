@@ -25,6 +25,8 @@ import pandas as pd
 import streamlit as st
 from views.ui_theme import get_native_theme_mode, get_palette, get_theme_mode
 
+_STYLER_MAX_ROWS = 1000
+
 
 @st.cache_data(show_spinner=False, max_entries=64)
 def _build_display_df(
@@ -133,7 +135,8 @@ def _render_table_body(
     if height:
         kw["height"] = height
 
-    if not filtered.empty and get_theme_mode() != get_native_theme_mode():
+    use_styler = not filtered.empty and len(filtered) <= _STYLER_MAX_ROWS
+    if use_styler and get_theme_mode() != get_native_theme_mode():
         pal = get_palette()
         styler = filtered.style.set_properties(
             **{"background-color": pal["surface"], "color": pal["text"]}
@@ -141,12 +144,14 @@ def _render_table_body(
         if style_fn is not None:
             styler = styler.apply(style_fn, axis=1)
         st.dataframe(styler, **kw)
-    elif style_fn is not None and not filtered.empty:
+    elif use_styler and style_fn is not None:
         st.dataframe(filtered.style.apply(style_fn, axis=1), **kw)
     else:
         st.dataframe(filtered, **kw)
 
     parts = [f"**{n}** / **{total}** rows" if ql else f"**{total}** rows"]
+    if not use_styler and not filtered.empty and style_fn is not None:
+        parts.append("Filter to ≤1,000 rows for row highlighting")
     if caption:
         parts.append(caption)
     st.caption("  ·  ".join(parts))
@@ -193,7 +198,7 @@ def st_table(
         if not data:
             st.info("No data found.")
             return
-        fingerprint: tuple = (len(data), tuple(id(r) for r in data))
+        fingerprint: tuple = (len(data), id(data[0]), id(data[-1]))
         if content_hash:
             df_disp = _build_display_df(content_hash, key, fingerprint, data)
         else:

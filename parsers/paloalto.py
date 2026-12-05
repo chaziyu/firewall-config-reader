@@ -44,9 +44,9 @@ class PaloAltoParser:
     def __init__(self, content):
         if isinstance(content, ET.Element):
             self.root = content
-            self.content = ET.tostring(content, encoding="unicode")
+            self._content: str | None = None
         else:
-            self.content = content
+            self._content = content
             try:
                 self.root = ET.fromstring(content)
             except ET.ParseError:
@@ -62,6 +62,14 @@ class PaloAltoParser:
 
             if self.vsys is not None:
                 self.rb = self.vsys.find("rulebase")
+
+    @property
+    def content(self) -> str:
+        if self._content is None:
+            self._content = (
+                ET.tostring(self.root, encoding="unicode") if self.root is not None else ""
+            )
+        return self._content
 
     def get_hostname(self) -> str:
         sys_el = self.dev.find("deviceconfig/system") if self.dev is not None else None

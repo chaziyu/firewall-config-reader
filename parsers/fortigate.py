@@ -29,6 +29,7 @@ class FortiGateParser(
     def __init__(self, content: str):
         super().__init__(content)
         self._lines: list[str] = self.content.splitlines()
+        self._header_cache: str = "\n".join(self._lines[:64])
         self._block_spans: dict[str, list[tuple[str, int, int]]] = {}
         self._block_text_cache: dict[str, str] = {}
         self._vdom_blocks_cache: dict[str, list[tuple[str, str]]] = {}
@@ -180,9 +181,17 @@ class FortiGateParser(
 
         return entries
 
+    def _header_text(self) -> str:
+        """Return cached top header lines to avoid full-file regex scans."""
+        return self._header_cache
+
     def get_hostname(self) -> str:
-        m = re.search(r'set hostname "?([^"\s]+)"?', self.content)
-        return m.group(1) if m else "Unknown"
+        for text in (self._extract_block("system global"), self._header_text(), self.content):
+            if text:
+                m = re.search(r'set hostname "?([^"\s]+)"?', text)
+                if m:
+                    return m.group(1)
+        return "Unknown"
 
     def get_serial_number(self) -> str:
         patterns = [
@@ -190,35 +199,43 @@ class FortiGateParser(
             r'^\s*set\s+csf-device\s+"?(FG[A-Z0-9]+)"?',
             r'^#serial_number=([A-Za-z0-9]+)',
         ]
-
-        for pattern in patterns:
-            m = re.search(pattern, self.content, re.MULTILINE)
-            if m:
-                return m.group(1)
-
+        for text in (self._header_text(), self._extract_block("system global"), self.content):
+            if not text:
+                continue
+            for pattern in patterns:
+                m = re.search(pattern, text, re.MULTILINE)
+                if m:
+                    return m.group(1)
         return "Unknown"
 
     def get_hardware_model(self) -> str:
         """Extract FortiGate hardware model from #config-version header or serial number."""
-        m = re.search(r"#config-version=([^\s-]+)-(\d+\.\d+\.\d+)-FW", self.content)
-        if m:
-            return m.group(1)
-        m2 = re.search(r"#config-version=([^\s-]+)-", self.content)
-        if m2:
-            return m2.group(1)
+        for text in (self._header_text(), self.content):
+            m = re.search(r"#config-version=([^\s-]+)-(\d+\.\d+\.\d+)-FW", text)
+            if m:
+                return m.group(1)
+            m2 = re.search(r"#config-version=([^\s-]+)-", text)
+            if m2:
+                return m2.group(1)
         derived = derive_fortigate_model_from_serial(self.get_serial_number())
         return derived or "Unknown"
 
     def get_firmware_build(self) -> str:
         """Extract firmware build identifier (e.g. 'build1639') from #config-version header."""
-        m = re.search(r"#config-version=[^\s-]+-\d+\.\d+\.\d+-FW-(build\d+)", self.content)
-        return m.group(1) if m else "Unknown"
+        for text in (self._header_text(), self.content):
+            m = re.search(r"#config-version=[^\s-]+-\d+\.\d+\.\d+-FW-(build\d+)", text)
+            if m:
+                return m.group(1)
+        return "Unknown"
 
     def get_firmware_version(self) -> str:
-        m = re.search(r"config-version=\S+-(.+?)-FW", self.content)
-        if not m:
-            m = re.search(r"config-version=\S+?-([\w\.\-]+)", self.content)
-        return m.group(1) if m else "Unknown"
+        for text in (self._header_text(), self.content):
+            m = re.search(r"config-version=\S+-(.+?)-FW", text)
+            if not m:
+                m = re.search(r"config-version=\S+?-([\w\.\-]+)", text)
+            if m:
+                return m.group(1)
+        return "Unknown"
 
     def get_source_metadata(self) -> dict[str, str]:
         """Return hardware model, FortiOS version, firmware build, and serial number."""
@@ -660,10 +677,7 @@ class FortiGateParser(
         if not block:
             return []
         rows = []
-        entries = re.findall(
-            r"^\s*edit (\d+)(.*?)^\s*next", block, re.DOTALL | re.MULTILINE
-        )
-        for policy_id, body in entries:
+        for policy_id, body in self._split_edit_entries(block):
             name_m = re.search(r'set name "([^"]+)"', body)
             nat_m = re.search(r"set nat (enable|disable)", body)
             status_m = re.search(r"set status (enable|disable)", body)
@@ -702,10 +716,7 @@ class FortiGateParser(
         if not block:
             return []
         rows = []
-        entries = re.findall(
-            r"^\s*edit (\d+)(.*?)^\s*next", block, re.DOTALL | re.MULTILINE
-        )
-        for policy_id, body in entries:
+        for policy_id, body in self._split_edit_entries(block):
             name_m = re.search(r'set name "([^"]+)"', body)
             status_m = re.search(r"set status (enable|disable)", body)
             action_m = re.search(r"set action (\w+)", body)
@@ -772,10 +783,7 @@ class FortiGateParser(
 
         block = self._extract_block("firewall address")
         if block:
-            entries = re.findall(
-                r'^\s*edit "([^"]+)"(.*?)^\s*next', block, re.DOTALL | re.MULTILINE
-            )
-            for name, body in entries:
+            for name, body in self._split_edit_entries(block):
                 type_m = re.search(r"set type (\S+)", body)
                 subnet_m = re.search(r"set subnet ([\d\.]+) ([\d\.]+)", body)
                 fqdn_m = re.search(r'set fqdn "([^"]+)"', body)
@@ -855,10 +863,7 @@ class FortiGateParser(
 
         grp_block = self._extract_block("firewall addrgrp")
         if grp_block:
-            entries = re.findall(
-                r'^\s*edit "([^"]+)"(.*?)^\s*next', grp_block, re.DOTALL | re.MULTILINE
-            )
-            for name, body in entries:
+            for name, body in self._split_edit_entries(grp_block):
                 member_m = re.search(r"set member (.*)", body)
                 comment_m = re.search(r'set comment "([^"]+)"', body)
                 members = ""
@@ -875,12 +880,7 @@ class FortiGateParser(
 
         proxy_block = self._extract_block("firewall proxy-address")
         if proxy_block:
-            entries = re.findall(
-                r'^\s*edit "([^"]+)"(.*?)^\s*next',
-                proxy_block,
-                re.DOTALL | re.MULTILINE,
-            )
-            for name, body in entries:
+            for name, body in self._split_edit_entries(proxy_block):
                 type_m = re.search(r"set type (\S+)", body)
                 regex_m = re.search(r'set host-regex "([^"]+)"', body)
                 intf_m = re.search(r'set interface "([^"]+)"', body)
@@ -909,20 +909,14 @@ class FortiGateParser(
         categories = {}
         cat_block = self._extract_block("firewall service category")
         if cat_block:
-            for entry in re.findall(
-                r'^\s*edit "([^"]+)"(.*?)^\s*next', cat_block, re.DOTALL | re.MULTILINE
-            ):
-                name, body = entry
+            for name, body in self._split_edit_entries(cat_block):
                 comment_m = re.search(r'set comment "([^"]+)"', body)
                 categories[name] = comment_m.group(1) if comment_m else ""
 
         services = []
         svc_block = self._extract_block("firewall service custom")
         if svc_block:
-            entries = re.findall(
-                r'^\s*edit "([^"]+)"(.*?)^\s*next', svc_block, re.DOTALL | re.MULTILINE
-            )
-            for name, body in entries:
+            for name, body in self._split_edit_entries(svc_block):
                 cat_m = re.search(r'set category "([^"]+)"', body)
                 proto_m = re.search(r"set protocol (\S+)", body)
                 tcp_m = re.search(r"set tcp-portrange ([\d\s:]+)", body)
@@ -1019,10 +1013,7 @@ class FortiGateParser(
         if not block:
             return []
         rows = []
-        entries = re.findall(
-            r'^\s*edit "([^"]+)"(.*?)^\s*next', block, re.DOTALL | re.MULTILINE
-        )
-        for name, body in entries:
+        for name, body in self._split_edit_entries(block):
             extip_m = re.search(r"set extip ([\d\.]+)", body)
             mappedip_m = re.search(r'set mappedip "([^"]+)"', body)
             extintf_m = re.search(r'set extintf "([^"]+)"', body)
@@ -1093,10 +1084,7 @@ class FortiGateParser(
         if not block:
             return []
         rows = []
-        entries = re.findall(
-            r'^\s*edit "([^"]+)"(.*?)^\s*next', block, re.DOTALL | re.MULTILINE
-        )
-        for name, body in entries:
+        for name, body in self._split_edit_entries(block):
             start_m = re.search(r"set startip ([\d\.]+)", body)
             end_m = re.search(r"set endip ([\d\.]+)", body)
             type_m = re.search(r"set type (\S+)", body)
@@ -1486,10 +1474,7 @@ class FortiGateParser(
         if not block:
             return []
         rows = []
-        entries = re.findall(
-            r"^\s*edit (\d+)(.*?)^\s*next", block, re.DOTALL | re.MULTILINE
-        )
-        for seq, body in entries:
+        for seq, body in self._split_edit_entries(block):
             dst_m = re.search(r"set dst ([\d\.]+) ([\d\.]+)", body)
             dstp_m = re.search(r"set dst ([\d\.]+/\d+)", body)
             gw_m = re.search(r"set gateway ([\d\.]+)", body)

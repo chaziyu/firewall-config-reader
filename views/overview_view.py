@@ -5,6 +5,8 @@ from __future__ import annotations
 from html import escape
 import streamlit as st
 
+from utils.config_adapters import build_fortigate_bundle, build_paloalto_bundle
+from utils.config_audit import run_config_audit
 from utils.exposure_audit import find_fortigate_exposure, find_paloalto_exposure
 from utils.lifecycle import (
     build_fortigate_lifecycle_card,
@@ -12,7 +14,11 @@ from utils.lifecycle import (
     evaluate_fortigate_lifecycle,
     evaluate_paloalto_lifecycle,
 )
-from views.audit_cards import render_exposure_section, render_lifecycle_section
+from views.audit_cards import (
+    render_config_audit_section,
+    render_exposure_section,
+    render_lifecycle_section,
+)
 from views.ui_theme import (
     render_badge,
     render_hero_card,
@@ -41,6 +47,29 @@ def _cached_pa_exposure(signature: str, _device_parser, _network_parser):
 @st.cache_data(show_spinner=False, max_entries=16)
 def _cached_fg_exposure(signature: str, _parser):
     return find_fortigate_exposure(_parser)
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def _cached_fg_config_audit(signature: str, _parser):
+    return run_config_audit(build_fortigate_bundle(_parser))
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def _cached_pa_config_audit(
+    signature: str,
+    _policies_parser,
+    _objects_parser,
+    _network_parser,
+    _dashboard_parser,
+):
+    return run_config_audit(
+        build_paloalto_bundle(
+            _policies_parser,
+            _objects_parser,
+            pa_network_parser=_network_parser,
+            pa_dashboard_parser=_dashboard_parser,
+        )
+    )
 
 
 def _render_badges_card(title: str, badges: list[tuple[str, str]]) -> None:
@@ -76,7 +105,13 @@ def _render_ha_block(ha_summary: dict) -> None:
             col.metric(label, value)
 
 
-def render_pa_overview(parser, device_parser=None, network_parser=None) -> None:
+def render_pa_overview(
+    parser,
+    device_parser=None,
+    network_parser=None,
+    policies_parser=None,
+    objects_parser=None,
+) -> None:
     """Render unified Overview page for a Palo Alto configuration."""
     info = parser.get_system_info()
     ha = parser.get_ha_info()
@@ -151,6 +186,7 @@ def render_pa_overview(parser, device_parser=None, network_parser=None) -> None:
         signature=str(sig),
     )
 
+    findings = []
     if device_parser is not None and network_parser is not None:
         findings = _cached_pa_exposure(str(sig), device_parser, network_parser)
         render_exposure_section(
@@ -158,6 +194,20 @@ def render_pa_overview(parser, device_parser=None, network_parser=None) -> None:
             key_prefix="pa",
             signature=str(sig),
             title="Public Management Exposure",
+        )
+
+    if policies_parser is not None and objects_parser is not None:
+        audit_report = _cached_pa_config_audit(
+            str(sig),
+            policies_parser,
+            objects_parser,
+            network_parser,
+            parser,
+        )
+        render_config_audit_section(
+            audit_report,
+            exposure_findings=findings,
+            key_prefix="pa",
         )
 
 
@@ -291,4 +341,11 @@ def render_fg_overview(parser) -> None:
         key_prefix="fg",
         signature=str(sig),
         title="Public Management & High-Risk VIP Exposure",
+    )
+
+    audit_report = _cached_fg_config_audit(str(sig), parser)
+    render_config_audit_section(
+        audit_report,
+        exposure_findings=findings,
+        key_prefix="fg",
     )
