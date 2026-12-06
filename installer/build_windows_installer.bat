@@ -2,12 +2,14 @@
 setlocal EnableExtensions
 
 for %%I in ("%~dp0..") do set "REPO_ROOT=%%~fI"
-set "DIST_DIR=%REPO_ROOT%\dist"
-set "ONEDIR_DIST=%REPO_ROOT%\build\pyinstaller_onedir"
-set "ONEDIR_WORK=%REPO_ROOT%\build\pyinstaller_work_onedir"
+set "INSTALLER_DIR=%~dp0"
+if "%INSTALLER_DIR:~-1%"=="\" set "INSTALLER_DIR=%INSTALLER_DIR:~0,-1%"
+set "BUILD_DIR=%INSTALLER_DIR%\_build"
+set "ONEDIR_DIST=%BUILD_DIR%\onedir"
+set "ONEDIR_WORK=%BUILD_DIR%\work"
 
 echo [1/3] Preparing build directories and Python environment...
-if not exist "%DIST_DIR%" mkdir "%DIST_DIR%"
+if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
 
 set "PY_EXE=%REPO_ROOT%\venv\Scripts\python.exe"
 if not exist "%PY_EXE%" set "PY_EXE=python"
@@ -15,20 +17,25 @@ if not exist "%PY_EXE%" set "PY_EXE=python"
 "%PY_EXE%" -c "import PyInstaller, webview" >nul 2>&1
 if errorlevel 1 (
     echo Build dependencies missing in %PY_EXE%; installing requirements-build.txt...
-    "%PY_EXE%" -m pip install -r "%REPO_ROOT%\requirements-build.txt"
+    where uv >nul 2>&1
+    if not errorlevel 1 (
+        uv pip install --python "%PY_EXE%" -r "%REPO_ROOT%\requirements-build.txt"
+    ) else (
+        "%PY_EXE%" -m pip install -r "%REPO_ROOT%\requirements-build.txt"
+    )
     if errorlevel 1 (
         echo [ERROR] Failed to install build dependencies from requirements-build.txt.
         exit /b 1
     )
 )
 
-set "PYINSTALLER_ARGS=--noconfirm --clean --windowed --name FirewallConfigReader --icon "assets\app_icon.ico" --hidden-import desktop_updates --collect-all streamlit --recursive-copy-metadata streamlit --collect-all uvicorn --collect-all starlette --collect-all anyio --collect-all websockets --collect-all httptools --collect-data altair --collect-all openpyxl --collect-all reportlab --collect-all docx --collect-all parsers --collect-all tsf --collect-all utils --collect-all views --collect-all webview --collect-all pythonnet --collect-all clr_loader --exclude-module pandas.tests --exclude-module pyarrow.tests --exclude-module pytest --exclude-module pydeck --exclude-module matplotlib --exclude-module scipy --exclude-module IPython --add-data "app.py;." --add-data "parsers;parsers" --add-data "tsf;tsf" --add-data "utils;utils" --add-data "views;views" --add-data "assets;assets" --add-data ".streamlit;.streamlit""
-if exist "%REPO_ROOT%\build_version.txt" set "PYINSTALLER_ARGS=%PYINSTALLER_ARGS% --add-data "build_version.txt;.""
+set "PYINSTALLER_ARGS=--noconfirm --windowed --name FirewallConfigReader --icon "%REPO_ROOT%\assets\app_icon.ico" --paths "%INSTALLER_DIR%" --hidden-import desktop_updates --collect-all streamlit --recursive-copy-metadata streamlit --collect-all uvicorn --collect-all starlette --collect-all anyio --collect-all websockets --collect-all httptools --collect-data altair --collect-all openpyxl --collect-all reportlab --collect-all docx --collect-all parsers --collect-all tsf --collect-all utils --collect-all views --collect-all webview --collect-all pythonnet --collect-all clr_loader --exclude-module pandas.tests --exclude-module pyarrow.tests --exclude-module pytest --exclude-module pydeck --exclude-module matplotlib --exclude-module scipy --exclude-module IPython --add-data "%REPO_ROOT%\app.py;." --add-data "%REPO_ROOT%\parsers;parsers" --add-data "%REPO_ROOT%\tsf;tsf" --add-data "%REPO_ROOT%\utils;utils" --add-data "%REPO_ROOT%\views;views" --add-data "%REPO_ROOT%\assets;assets" --add-data "%REPO_ROOT%\.streamlit;.streamlit""
+if exist "%REPO_ROOT%\build_version.txt" set "PYINSTALLER_ARGS=%PYINSTALLER_ARGS% --add-data "%REPO_ROOT%\build_version.txt;.""
 
 pushd "%REPO_ROOT%"
 
 echo [2/3] Building PyInstaller --onedir bundle...
-"%PY_EXE%" -m PyInstaller %PYINSTALLER_ARGS% --onedir --distpath "%ONEDIR_DIST%" --workpath "%ONEDIR_WORK%" windows_desktop_launcher.py
+"%PY_EXE%" -m PyInstaller %PYINSTALLER_ARGS% --onedir --specpath "%BUILD_DIR%" --distpath "%ONEDIR_DIST%" --workpath "%ONEDIR_WORK%" installer\windows_desktop_launcher.py
 if errorlevel 1 (
     popd
     echo [ERROR] PyInstaller --onedir build failed.
@@ -61,8 +68,7 @@ if errorlevel 1 (
     echo [ERROR] Inno Setup compilation failed.
     exit /b 1
 )
-echo [DONE] Installer created at "%DIST_DIR%\FirewallConfigReader-Setup.exe"
-echo [DONE] Portable onedir folder available at "%ONEDIR_DIST%\FirewallConfigReader\"
+echo [DONE] Installer created at "%INSTALLER_DIR%\FirewallConfigReader-Setup.exe"
 
 popd
 endlocal

@@ -14,6 +14,7 @@ htmlcov/
 # Build & CI artifacts
 build/
 dist/
+installer/_build/
 build_version.txt
 startup-*.txt
 *.exe

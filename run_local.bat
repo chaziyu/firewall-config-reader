@@ -22,10 +22,30 @@ rmdir /s /q "%VENV_DIR%"
 :create_venv
 
 echo [1/3] Detecting uv or Python 3.12 - 3.14...
+set "UV_EXE="
 where uv >nul 2>&1
-if not errorlevel 1 (
+if not errorlevel 1 set "UV_EXE=uv"
+if not defined UV_EXE if exist "%USERPROFILE%\.local\bin\uv.exe" set "UV_EXE=%USERPROFILE%\.local\bin\uv.exe"
+
+if not defined UV_EXE (
+    echo [1/3] uv not found; installing uv...
+    where winget >nul 2>&1
+    if not errorlevel 1 (
+        winget install --id astral-sh.uv -e --silent --accept-package-agreements --accept-source-agreements >nul 2>&1
+    )
+    where uv >nul 2>&1
+    if not errorlevel 1 set "UV_EXE=uv"
+    if not defined UV_EXE if exist "%USERPROFILE%\.local\bin\uv.exe" set "UV_EXE=%USERPROFILE%\.local\bin\uv.exe"
+)
+
+if not defined UV_EXE (
+    powershell -NoProfile -ExecutionPolicy ByPass -Command "irm https://astral.sh/uv/install.ps1 | iex" >nul 2>&1
+    if exist "%USERPROFILE%\.local\bin\uv.exe" set "UV_EXE=%USERPROFILE%\.local\bin\uv.exe"
+)
+
+if defined UV_EXE (
     echo [2/3] Creating virtual environment using uv ^(Python 3.14^) in "%VENV_DIR%"...
-    uv venv --python 3.14 "%VENV_DIR%"
+    "%UV_EXE%" venv --python 3.14 "%VENV_DIR%"
     if not errorlevel 1 goto :check_deps
     echo [WARN] uv venv creation failed, falling back to system Python...
 )
@@ -76,9 +96,13 @@ if "%SAVED_STAMP%"=="%REQ_STAMP%" goto :launch
 
 :install_deps
 echo [2/3] Installing dependencies from requirements.txt...
-where uv >nul 2>&1
-if not errorlevel 1 (
-    uv pip install --python "%VENV_PY%" -r "%REQ_FILE%"
+if not defined UV_EXE (
+    where uv >nul 2>&1
+    if not errorlevel 1 set "UV_EXE=uv"
+    if not defined UV_EXE if exist "%USERPROFILE%\.local\bin\uv.exe" set "UV_EXE=%USERPROFILE%\.local\bin\uv.exe"
+)
+if defined UV_EXE (
+    "%UV_EXE%" pip install --python "%VENV_PY%" -r "%REQ_FILE%"
 ) else (
     "%VENV_PY%" -m pip install --disable-pip-version-check -r "%REQ_FILE%"
 )

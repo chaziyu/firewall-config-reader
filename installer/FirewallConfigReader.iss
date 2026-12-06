@@ -20,7 +20,7 @@ DefaultDirName={localappdata}\Programs\FirewallConfigReader
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
-OutputDir=..\dist
+OutputDir=.
 OutputBaseFilename=FirewallConfigReader-Setup
 Compression=lzma2/normal
 SolidCompression=yes
@@ -38,7 +38,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "..\build\pyinstaller_onedir\FirewallConfigReader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "_build\onedir\FirewallConfigReader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"
