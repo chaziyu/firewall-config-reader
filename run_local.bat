@@ -21,7 +21,15 @@ rmdir /s /q "%VENV_DIR%"
 
 :create_venv
 
-echo [1/3] Detecting Python 3.12 - 3.14...
+echo [1/3] Detecting uv or Python 3.12 - 3.14...
+where uv >nul 2>&1
+if not errorlevel 1 (
+    echo [2/3] Creating virtual environment using uv ^(Python 3.14^) in "%VENV_DIR%"...
+    uv venv --python 3.14 "%VENV_DIR%"
+    if not errorlevel 1 goto :check_deps
+    echo [WARN] uv venv creation failed, falling back to system Python...
+)
+
 set "SYS_PY="
 where py >nul 2>&1
 if not errorlevel 1 (
@@ -68,7 +76,12 @@ if "%SAVED_STAMP%"=="%REQ_STAMP%" goto :launch
 
 :install_deps
 echo [2/3] Installing dependencies from requirements.txt...
-"%VENV_PY%" -m pip install --disable-pip-version-check -r "%REQ_FILE%"
+where uv >nul 2>&1
+if not errorlevel 1 (
+    uv pip install --python "%VENV_PY%" -r "%REQ_FILE%"
+) else (
+    "%VENV_PY%" -m pip install --disable-pip-version-check -r "%REQ_FILE%"
+)
 if errorlevel 1 (
     echo [ERROR] Failed to install dependencies from requirements.txt.
     pause
