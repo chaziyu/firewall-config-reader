@@ -26,34 +26,41 @@ tmp_ret = collect_all('reportlab')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('docx')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('parsers')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('tsf')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('utils')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('views')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('webview')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('pythonnet')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('clr_loader')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
-    ['windows_desktop_launcher.py'],
-    pathex=[],
+    ['installer/server_entry.py'],
+    pathex=['installer'],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['pandas.tests', 'pyarrow.tests', 'pytest', 'pydeck', 'matplotlib', 'scipy', 'IPython'],
+    excludes=[
+        'setuptools',
+        'pkg_resources',
+        '_distutils_hack',
+        'cryptography',
+        'git',
+        'gitdb',
+        'smmap',
+        'watchdog',
+        'webview',
+        'pythonnet',
+        'clr_loader',
+        'pandas.tests',
+        'pyarrow.tests',
+        'pytest',
+        'pydeck',
+        'matplotlib',
+        'scipy',
+        'IPython',
+        'tkinter',
+        'unittest',
+    ],
     noarchive=False,
-    optimize=0,
+    optimize=1,
 )
 pyz = PYZ(a.pure)
 
@@ -62,11 +69,11 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='FirewallConfigReader',
+    name='fcr_server',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -80,7 +87,7 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
-    name='FirewallConfigReader',
+    name='fcr_server',
 )

@@ -25,31 +25,57 @@ jobs:
       - run: .\.ci-venv\Scripts\python.exe -m pip check
       - run: .\.ci-venv\Scripts\python.exe -m unittest discover -s tests -p 'test_*.py'
       - run: Set-Content -Path build_version.txt -Value $env:GITHUB_SHA
-      - name: Build & smoke-test PyInstaller onedir installer
+      - name: Build & smoke-test native launcher + PyInstaller onedir backend
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $py = ".\.ci-venv\Scripts\python.exe"
+          $buildDir = "installer\_build"
+          $serverDist = "$buildDir\server_dist"
+          $workDir = "$buildDir\work"
+          $appStage = "$buildDir\onedir\FirewallConfigReader"
+          New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
+
           $commonArgs = @(
-            "--noconfirm", "--clean", "--windowed", "--name", "FirewallConfigReader",
-            "--icon", "assets/app_icon.ico",
+            "--noconfirm", "--clean", "--windowed", "--noupx", "--optimize", "1",
+            "--name", "fcr_server", "--icon", "assets/app_icon.ico", "--paths", "installer",
             "--hidden-import", "desktop_updates",
             "--collect-all", "streamlit", "--recursive-copy-metadata", "streamlit",
             "--collect-all", "uvicorn", "--collect-all", "starlette",
             "--collect-all", "anyio", "--collect-all", "websockets", "--collect-all", "httptools",
             "--collect-data", "altair", "--collect-all", "openpyxl",
             "--collect-all", "reportlab", "--collect-all", "docx",
-            "--collect-all", "parsers", "--collect-all", "tsf",
-            "--collect-all", "utils", "--collect-all", "views",
-            "--collect-all", "webview", "--collect-all", "pythonnet", "--collect-all", "clr_loader",
+            "--exclude-module", "setuptools", "--exclude-module", "pkg_resources", "--exclude-module", "_distutils_hack",
+            "--exclude-module", "cryptography", "--exclude-module", "git", "--exclude-module", "gitdb", "--exclude-module", "smmap",
+            "--exclude-module", "watchdog", "--exclude-module", "webview", "--exclude-module", "pythonnet", "--exclude-module", "clr_loader",
             "--exclude-module", "pandas.tests", "--exclude-module", "pyarrow.tests",
             "--exclude-module", "pytest", "--exclude-module", "pydeck",
             "--exclude-module", "matplotlib", "--exclude-module", "scipy", "--exclude-module", "IPython",
+            "--exclude-module", "tkinter", "--exclude-module", "unittest",
             "--add-data", "app.py;.", "--add-data", "parsers;parsers",
             "--add-data", "tsf;tsf", "--add-data", "utils;utils",
             "--add-data", "views;views", "--add-data", "assets;assets",
             "--add-data", ".streamlit;.streamlit", "--add-data", "build_version.txt;."
           )
+
+          & $py -m PyInstaller @commonArgs --onedir --specpath $buildDir --distpath $serverDist --workpath $workDir installer/server_entry.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if (Test-Path $appStage) { Remove-Item -Recurse -Force $appStage }
+          New-Item -ItemType Directory -Force -Path $appStage | Out-Null
+          Copy-Item -Path "$serverDist\fcr_server\*" -Destination $appStage -Recurse -Force
+          Get-ChildItem -Path "$appStage\_internal" -Include *.h,*.lib,*.pyx -Recurse -File | Remove-Item -Force
+
+          $wvDll = & $py -c "import pathlib, webview; print(pathlib.Path(webview.__file__).parent / 'lib' / 'runtimes' / 'win-x64' / 'native' / 'WebView2Loader.dll')"
+          Copy-Item -Path $wvDll -Destination "$appStage\WebView2Loader.dll" -Force
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Visual Studio C++ Build Tools (x64) not found" }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          $compileCmd = "`"$vcvars`" >nul && rc.exe /nologo /fo `"$buildDir\launcher.res`" `"installer\native\launcher.rc`" && cl.exe /nologo /O2 /MT /std:c++17 /EHsc /W3 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN `"installer\native\launcher.cpp`" `"$buildDir\launcher.res`" /Fe:`"$appStage\FirewallConfigReader.exe`" /Fo:`"$buildDir\launcher.obj`" /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib ole32.lib shell32.lib ws2_32.lib shlwapi.lib"
+          cmd /c $compileCmd
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           function Test-DesktopExe([string]$ExePath, [string]$LogPrefix) {
             $env:FW_DESKTOP_SMOKE = "1"
@@ -76,9 +102,7 @@ jobs:
             }
           }
 
-          & $py -m PyInstaller @commonArgs --onedir --distpath build/pyinstaller_onedir --workpath build/pyinstaller_work_onedir windows_desktop_launcher.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Test-DesktopExe "build/pyinstaller_onedir/FirewallConfigReader/FirewallConfigReader.exe" "startup-onedir"
+          Test-DesktopExe "$appStage\FirewallConfigReader.exe" "startup-onedir"
 
           $iscc = @(
             "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
@@ -88,7 +112,7 @@ jobs:
           if (-not $iscc) { $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source }
           if (-not $iscc) { throw "ISCC.exe not found" }
           & $iscc "installer\FirewallConfigReader.iss"
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "dist/FirewallConfigReader-Setup.exe")) { exit 1 }
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "installer/FirewallConfigReader-Setup.exe")) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -98,7 +122,7 @@ jobs:
         with:
           name: FirewallConfigReader-Windows
           path: |
-            dist/FirewallConfigReader-Setup.exe
+            installer/FirewallConfigReader-Setup.exe
           if-no-files-found: error
       - name: Publish tested Installer
         shell: pwsh
@@ -108,7 +132,7 @@ jobs:
           $tag = "exe-$env:GITHUB_SHA"
           gh release view $tag >$null 2>&1
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag dist/FirewallConfigReader-Setup.exe --clobber
+            gh release upload $tag installer/FirewallConfigReader-Setup.exe --clobber
           } else {
-            gh release create $tag dist/FirewallConfigReader-Setup.exe --target "$env:GITHUB_SHA" --title "Windows Installer $($env:GITHUB_SHA.Substring(0,7))" --generate-notes --latest
+            gh release create $tag installer/FirewallConfigReader-Setup.exe --target "$env:GITHUB_SHA" --title "Windows Installer $($env:GITHUB_SHA.Substring(0,7))" --generate-notes --latest
           }
