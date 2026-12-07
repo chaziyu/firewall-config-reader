@@ -16,6 +16,12 @@ import ipaddress
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
+from views.ui_theme import (
+    render_label_upper,
+    render_page_header,
+    render_policy_deny_card,
+    render_policy_match_card,
+)
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  IP helpers
@@ -123,11 +129,7 @@ def _proto_ok(pol_svc: str, proto_key: str) -> bool:
 
 
 def _lbl(txt: str):
-    st.markdown(
-        f'<p style="margin:8px 0 3px;font-size:11px;color:#8b949e;'
-        f'font-weight:700;text-transform:uppercase">{txt}</p>',
-        unsafe_allow_html=True,
-    )
+    render_label_upper(txt)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -136,17 +138,19 @@ def _lbl(txt: str):
 
 
 def render_policy_lookup(fg):
-    st.markdown(
-        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">'
-        '<span style="font-size:22px">🔍</span>'
-        '<span style="font-size:20px;font-weight:800;color:#e6edf3">Policy Lookup</span>'
-        "</div>"
-        '<div style="font-size:13px;color:#8b949e;margin-bottom:14px">'
-        "Simulates traffic and finds the <b>first matching</b> policy (top-to-bottom). "
-        "Leave any field blank or choose <b>any</b> to use it as a wildcard. "
-        "All conditions are combined with <b>AND</b> logic. "
-        "No match = <b>implicit deny</b>.</div>",
-        unsafe_allow_html=True,
+    render_page_header(
+        "Policy Lookup",
+        [
+            ("Simulates traffic and finds the ", False),
+            ("first matching", True),
+            (" policy (top-to-bottom). Leave any field blank or choose ", False),
+            ("any", True),
+            (" to use it as a wildcard. All conditions are combined with ", False),
+            ("AND", True),
+            (" logic. No match = ", False),
+            ("implicit deny", True),
+            (".", False),
+        ],
     )
 
     # ── Pre-load data ──────────────────────────────────────────────────────
@@ -156,128 +160,124 @@ def render_policy_lookup(fg):
 
     iface_opts = ["any"] + iface_names
 
-    # ── Parameter form ─────────────────────────────────────────────────────
-    st.markdown(
-        '<div style="background:#161b22;border:1px solid #30363d;'
-        'border-radius:12px;padding:16px 18px;margin-bottom:14px">',
-        unsafe_allow_html=True,
-    )
-
-    c1, c2 = st.columns(2)
-
-    with c1:
-        _lbl("🔌 Source / Incoming Interface")
-        src_iface = st.selectbox(
-            "src_iface",
-            iface_opts,
-            index=0,
-            key="lu_iface",
-            label_visibility="collapsed",
-            help="Interface traffic arrives on. Matches policy 'srcintf'. 'any' = wildcard.",
-        )
-
-        _lbl("🌐 IP Version")
-        ip_ver = st.selectbox(
-            "ipver",
-            ["any", "IPv4", "IPv6"],
-            index=0,
-            key="lu_ipver",
-            label_visibility="collapsed",
-        )
-
-        _lbl("📤 Source Address / Subnet")
-        src_addr = st.text_input(
-            "src",
-            value="",
-            key="lu_src",
-            placeholder="10.1.0.0/24  or blank for any",
-            label_visibility="collapsed",
-        )
-
-        _lbl("📥 Destination Address / Subnet")
-        dst_addr = st.text_input(
-            "dst",
-            value="",
-            key="lu_dst",
-            placeholder="192.168.1.100  or blank for any",
-            label_visibility="collapsed",
-        )
-
-    with c2:
-        _lbl("🎯 Destination / Outgoing Interface")
-        dst_iface = st.selectbox(
-            "dst_iface",
-            iface_opts,
-            index=0,
-            key="lu_dst_iface",
-            label_visibility="collapsed",
-            help="Interface traffic exits on. Matches policy 'dstintf'. 'any' = wildcard.",
-        )
-
-        _lbl("⚙️ Protocol")
-        protocol = st.selectbox(
-            "proto",
-            [
-                "any",
-                "TCP",
-                "UDP",
-                "ICMP",
-                "ICMP Ping Request",
-                "ICMP Ping Reply",
-                "SCTP",
-                "IP (custom number)",
-            ],
-            index=0,
-            key="lu_proto",
-            label_visibility="collapsed",
-        )
-
-        src_port = dst_port = icmp_type = icmp_code = proto_num = None
-
-        if protocol in ("TCP", "UDP", "SCTP"):
-            _lbl("📡 Source Port  (blank = any)")
-            sp = st.text_input(
-                "sp",
-                "",
-                key="lu_sport",
-                placeholder="e.g. 1024  —  leave blank for any",
-                label_visibility="collapsed",
-            )
-            _lbl("📡 Destination Port  (blank = any)")
-            dp = st.text_input(
-                "dp",
-                "",
-                key="lu_dport",
-                placeholder="e.g. 443  —  leave blank for any",
-                label_visibility="collapsed",
-            )
-            try:
-                src_port = int(sp) if sp.strip() else None
-            except ValueError:
-                src_port = None
-            try:
-                dst_port = int(dp) if dp.strip() else None
-            except ValueError:
-                dst_port = None
-
-        elif protocol in ("ICMP", "ICMP Ping Request", "ICMP Ping Reply"):
-            if protocol == "ICMP":
-                icmp_type = st.slider("ICMP Type (0–255)", 0, 255, 0, key="lu_it")
-                icmp_code = st.slider("ICMP Code (0–255)", 0, 255, 0, key="lu_ic")
-            elif protocol == "ICMP Ping Request":
-                icmp_type, icmp_code = 8, 0
-                st.info("Type 8 / Code 0 — Echo Request")
-            else:
-                icmp_type, icmp_code = 0, 0
-                st.info("Type 0 / Code 0 — Echo Reply")
-
-        elif protocol == "IP (custom number)":
-            proto_num = st.slider("Protocol Number (0–255)", 0, 255, 0, key="lu_pnum")
-
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    # ── Always show full policy list ───────────────────────────────────────
+    _render_lookup_fragment(fg, iface_opts, addr_map, policies)
     _all_policies_expander(policies)
+
+
+@st.fragment
+def _render_lookup_fragment(fg, iface_opts: list, addr_map: dict, policies: list):
+    # ── Parameter form ─────────────────────────────────────────────────────
+    with st.container(border=True):
+        c1, c2 = st.columns(2)
+
+        with c1:
+            _lbl("🔌 Source / Incoming Interface")
+            src_iface = st.selectbox(
+                "src_iface",
+                iface_opts,
+                index=0,
+                key="lu_iface",
+                label_visibility="collapsed",
+                help="Interface traffic arrives on. Matches policy 'srcintf'. 'any' = wildcard.",
+            )
+
+            _lbl("🌐 IP Version")
+            ip_ver = st.selectbox(
+                "ipver",
+                ["any", "IPv4", "IPv6"],
+                index=0,
+                key="lu_ipver",
+                label_visibility="collapsed",
+            )
+
+            _lbl("📤 Source Address / Subnet")
+            src_addr = st.text_input(
+                "src",
+                value="",
+                key="lu_src",
+                placeholder="10.1.0.0/24  or blank for any",
+                label_visibility="collapsed",
+            )
+
+            _lbl("📥 Destination Address / Subnet")
+            dst_addr = st.text_input(
+                "dst",
+                value="",
+                key="lu_dst",
+                placeholder="192.168.1.100  or blank for any",
+                label_visibility="collapsed",
+            )
+
+        with c2:
+            _lbl("🎯 Destination / Outgoing Interface")
+            dst_iface = st.selectbox(
+                "dst_iface",
+                iface_opts,
+                index=0,
+                key="lu_dst_iface",
+                label_visibility="collapsed",
+                help="Interface traffic exits on. Matches policy 'dstintf'. 'any' = wildcard.",
+            )
+
+            _lbl("⚙️ Protocol")
+            protocol = st.selectbox(
+                "proto",
+                [
+                    "any",
+                    "TCP",
+                    "UDP",
+                    "ICMP",
+                    "ICMP Ping Request",
+                    "ICMP Ping Reply",
+                    "SCTP",
+                    "IP (custom number)",
+                ],
+                index=0,
+                key="lu_proto",
+                label_visibility="collapsed",
+            )
+
+            src_port = dst_port = icmp_type = icmp_code = proto_num = None
+
+            if protocol in ("TCP", "UDP", "SCTP"):
+                _lbl("📡 Source Port  (blank = any)")
+                sp = st.text_input(
+                    "sp",
+                    "",
+                    key="lu_sport",
+                    placeholder="e.g. 1024  —  leave blank for any",
+                    label_visibility="collapsed",
+                )
+                _lbl("📡 Destination Port  (blank = any)")
+                dp = st.text_input(
+                    "dp",
+                    "",
+                    key="lu_dport",
+                    placeholder="e.g. 443  —  leave blank for any",
+                    label_visibility="collapsed",
+                )
+                try:
+                    src_port = int(sp) if sp.strip() else None
+                except ValueError:
+                    src_port = None
+                try:
+                    dst_port = int(dp) if dp.strip() else None
+                except ValueError:
+                    dst_port = None
+
+            elif protocol in ("ICMP", "ICMP Ping Request", "ICMP Ping Reply"):
+                if protocol == "ICMP":
+                    icmp_type = st.slider("ICMP Type (0–255)", 0, 255, 0, key="lu_it")
+                    icmp_code = st.slider("ICMP Code (0–255)", 0, 255, 0, key="lu_ic")
+                elif protocol == "ICMP Ping Request":
+                    icmp_type, icmp_code = 8, 0
+                    st.info("Type 8 / Code 0 — Echo Request")
+                else:
+                    icmp_type, icmp_code = 0, 0
+                    st.info("Type 0 / Code 0 — Echo Reply")
+
+            elif protocol == "IP (custom number)":
+                proto_num = st.slider("Protocol Number (0–255)", 0, 255, 0, key="lu_pnum")
 
     run = st.button("🔎 Run Lookup", key="lu_run", type="primary")
     if not run:
@@ -369,62 +369,36 @@ def render_policy_lookup(fg):
 
     if match:
         action = str(match.get("Action", "-")).upper()
-        ac = "#3fb950" if action == "ACCEPT" else "#f85149"
-        ab = "#0d2b15" if action == "ACCEPT" else "#2b0d0d"
-        icon = "✅" if action == "ACCEPT" else "🚫"
-
-        st.markdown(
-            f'<div style="background:{ab};border:2px solid {ac}55;'
-            f'border-radius:14px;padding:20px 24px;margin:10px 0">'
-            f'<div style="font-size:11px;color:{ac};font-weight:700;'
-            f'text-transform:uppercase;letter-spacing:.8px;margin-bottom:10px">'
-            f"{icon} First Matching Policy</div>"
-            f'<div style="display:flex;gap:36px;flex-wrap:wrap;align-items:flex-end">'
-            + "".join(
-                [
-                    f'<div><div style="font-size:11px;color:#8b949e">{lbl}</div>'
-                    f'<div style="font-size:{sz};font-weight:900;color:{col};'
-                    f'line-height:1.1">{val}</div></div>'
-                    for lbl, val, sz, col in [
-                        ("Policy ID", f'#{match.get("ID","?")}', "28px", "#e6edf3"),
-                        ("Name", match.get("Name", "-"), "18px", "#e6edf3"),
-                        ("Action", action, "28px", ac),
-                        (
-                            "Src Interface",
-                            match.get("Src Interface", "-"),
-                            "13px",
-                            "#e6edf3",
-                        ),
-                        (
-                            "Dst Interface",
-                            match.get("Dst Interface", "-"),
-                            "13px",
-                            "#e6edf3",
-                        ),
-                        ("Service", match.get("Service", "-"), "13px", "#e6edf3"),
-                        ("NAT", match.get("NAT", "-"), "13px", "#e6edf3"),
-                    ]
-                ]
-            )
-            + "</div></div>",
-            unsafe_allow_html=True,
+        is_accept = action == "ACCEPT"
+        render_policy_match_card(
+            [
+                ("Policy ID", f'#{match.get("ID", "?")}', "lg"),
+                ("Name", str(match.get("Name", "-")), "md"),
+                ("Action", action, "action"),
+                ("Src Interface", str(match.get("Src Interface", "-")), "sm"),
+                ("Dst Interface", str(match.get("Dst Interface", "-")), "sm"),
+                ("Service", str(match.get("Service", "-")), "sm"),
+                ("NAT", str(match.get("NAT", "-")), "sm"),
+            ],
+            is_accept=is_accept,
         )
 
         st.markdown("**Complete policy detail:**")
-        st_table([match], key="lu_match", export_filename="policy_match.csv")
+        st_table(
+            [match],
+            key="lu_match",
+            export_filename="policy_match.csv",
+            use_fragment=False,
+        )
 
     else:
         # ── Implicit Deny ──────────────────────────────────────────────────
-        st.markdown(
-            '<div style="background:#2b0d0d;border:2px solid #f8514955;'
-            'border-radius:14px;padding:20px 24px;margin:10px 0">'
-            '<div style="font-size:18px;font-weight:800;color:#f85149;margin-bottom:8px">'
-            "❌ No Matching Policy — Traffic DENIED (Implicit Deny)</div>"
-            '<div style="font-size:13px;color:#cdd9e5">'
-            "The simulated traffic did not match any enabled policy.<br>"
-            "Traffic would be dropped by the firewall's implicit deny rule at the "
-            "bottom of the policy list.</div></div>",
-            unsafe_allow_html=True,
+        render_policy_deny_card(
+            "No Matching Policy — Traffic DENIED (Implicit Deny)",
+            [
+                "The simulated traffic did not match any enabled policy.",
+                "Traffic would be dropped by the firewall's implicit deny rule at the bottom of the policy list.",
+            ],
         )
 
 

@@ -15,6 +15,16 @@ import streamlit as st
 import pandas as pd
 import ipaddress
 from views.table_utils import st_table
+from views.ui_theme import (
+    get_palette,
+    get_theme_mode,
+    lazy_tabs,
+    render_callout,
+    render_label_upper,
+    render_policy_deny_card,
+    render_policy_match_card,
+    render_section_heading,
+)
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  IP / address matching helpers (self-contained so this file works standalone)
@@ -150,11 +160,7 @@ def _evaluate_lookup(
 
 
 def _lbl(txt: str):
-    st.markdown(
-        f'<p style="margin:6px 0 2px;font-size:11px;color:#8b949e;'
-        f'font-weight:700;text-transform:uppercase">{txt}</p>',
-        unsafe_allow_html=True,
-    )
+    render_label_upper(txt)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -162,44 +168,19 @@ def _lbl(txt: str):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def render_policy_objects(parser):
-    st.subheader("Policy & Objects")
-
-    (
-        tab_fw,
-        tab_proxy,
-        tab_auth,
-        tab_addr,
-        tab_svc,
-        tab_sched,
-        tab_vip,
-        tab_pool,
-        tab_proto,
-        tab_shaper,
-        tab_vserver,
-        tab_hc,
-    ) = st.tabs(
-        [
-            "Firewall Policy",
-            "Proxy Policy",
-            "Auth Rules",
-            "Addresses",
-            "Services",
-            "Schedules",
-            "Virtual IPs",
-            "IP Pools",
-            "Protocol Options",
-            "Traffic Shaping",
-            "Virtual Servers",
-            "Health Check",
-        ]
+def _render_po_tab(parser, tab: str) -> None:
+    """Render an individual Policy & Objects tab."""
+    _pal = get_palette()
+    _dis_style = (
+        f"background-color:#3d2f18;color:{_pal['text']}"
+        if get_theme_mode() == "dark"
+        else "background-color:#fff3cd;color:#1c1829"
     )
 
     # ══════════════════════════════════════════════════════════════════════
     #  Firewall Policy tab
     # ══════════════════════════════════════════════════════════════════════
-    with tab_fw:
-        st.markdown("#### Firewall Policies")
+    if tab == "Firewall Policy":
         rows = parser.parse_policies()
 
         # ── Interface list for dropdowns ───────────────────────────────────
@@ -212,12 +193,18 @@ def render_policy_objects(parser):
 
         # ── Policy Lookup expander ─────────────────────────────────────────
         with st.expander("🔍 Policy Lookup", expanded=False):
-            st.markdown(
-                '<div style="font-size:13px;color:#8b949e;margin-bottom:10px">'
-                "All parameters use <b>AND</b> logic. Evaluated <b>top-to-bottom</b>. "
-                "Leave any field blank or choose <b>any</b> for wildcard. "
-                "First match wins — no match = <b>implicit deny</b>.</div>",
-                unsafe_allow_html=True,
+            render_callout(
+                [
+                    ("All parameters use ", False),
+                    ("AND", True),
+                    (" logic. Evaluated ", False),
+                    ("top-to-bottom", True),
+                    (". Leave any field blank or choose ", False),
+                    ("any", True),
+                    (" for wildcard. First match wins — no match = ", False),
+                    ("implicit deny", True),
+                    (".", False),
+                ]
             )
 
             col1, col2 = st.columns(2)
@@ -352,64 +339,18 @@ def render_policy_objects(parser):
                     st.markdown("---")
                     if result:
                         action = str(result.get("Action", "-")).upper()
-                        ac = "#3fb950" if action == "ACCEPT" else "#f85149"
-                        ab = "#0d2b15" if action == "ACCEPT" else "#2b0d0d"
-                        icon = "✅" if action == "ACCEPT" else "🚫"
-                        st.markdown(
-                            f'<div style="background:{ab};border:2px solid {ac}55;'
-                            f'border-radius:14px;padding:18px 22px">'
-                            f'<div style="font-size:11px;color:{ac};font-weight:700;'
-                            f'text-transform:uppercase;margin-bottom:8px">'
-                            f"{icon} First Matching Policy</div>"
-                            f'<div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end">'
-                            + "".join(
-                                [
-                                    f'<div><div style="font-size:11px;color:#8b949e">{lb}</div>'
-                                    f'<div style="font-size:{sz};font-weight:900;color:{cl};'
-                                    f'line-height:1.1">{val}</div></div>'
-                                    for lb, val, sz, cl in [
-                                        (
-                                            "Policy ID",
-                                            f'#{result.get("ID","?")}',
-                                            "24px",
-                                            "#e6edf3",
-                                        ),
-                                        (
-                                            "Name",
-                                            result.get("Name", "-"),
-                                            "16px",
-                                            "#e6edf3",
-                                        ),
-                                        ("Action", action, "24px", ac),
-                                        (
-                                            "Src Interface",
-                                            result.get("Src Interface", "-"),
-                                            "13px",
-                                            "#e6edf3",
-                                        ),
-                                        (
-                                            "Dst Interface",
-                                            result.get("Dst Interface", "-"),
-                                            "13px",
-                                            "#e6edf3",
-                                        ),
-                                        (
-                                            "Service",
-                                            result.get("Service", "-"),
-                                            "13px",
-                                            "#e6edf3",
-                                        ),
-                                        (
-                                            "NAT",
-                                            result.get("NAT", "-"),
-                                            "13px",
-                                            "#e6edf3",
-                                        ),
-                                    ]
-                                ]
-                            )
-                            + "</div></div>",
-                            unsafe_allow_html=True,
+                        is_accept = action == "ACCEPT"
+                        render_policy_match_card(
+                            [
+                                ("Policy ID", f'#{result.get("ID", "?")}', "lg"),
+                                ("Name", str(result.get("Name", "-")), "md"),
+                                ("Action", action, "action"),
+                                ("Src Interface", str(result.get("Src Interface", "-")), "sm"),
+                                ("Dst Interface", str(result.get("Dst Interface", "-")), "sm"),
+                                ("Service", str(result.get("Service", "-")), "sm"),
+                                ("NAT", str(result.get("NAT", "-")), "sm"),
+                            ],
+                            is_accept=is_accept,
                         )
                         st_table(
                             [result],
@@ -417,56 +358,55 @@ def render_policy_objects(parser):
                             export_filename="policy_lookup_result.csv",
                         )
                     else:
-                        st.markdown(
-                            '<div style="background:#2b0d0d;border:2px solid #f8514955;'
-                            'border-radius:14px;padding:18px 22px">'
-                            '<div style="font-size:18px;font-weight:800;color:#f85149;'
-                            'margin-bottom:6px">❌ No Matching Policy — Implicit DENY</div>'
-                            '<div style="font-size:13px;color:#cdd9e5">'
-                            "Traffic would be dropped by the implicit deny rule.</div></div>",
-                            unsafe_allow_html=True,
+                        render_policy_deny_card(
+                            "No Matching Policy — Implicit DENY",
+                            ["Traffic would be dropped by the implicit deny rule."],
                         )
 
         # ── Firewall Policy table ──────────────────────────────────────────
         def _hl_pol(row):
             if str(row.get("Status", "")).lower() == "disable":
-                return ["background-color:#fff3cd"] * len(row)
+                return [_dis_style] * len(row)
             return [""] * len(row)
 
         if rows:
+            en = sum(1 for r in rows if str(r.get("Status", "")).lower() != "disable")
+            dis = len(rows) - en
             st_table(
                 rows,
                 key="fg_fw_policies",
                 style_fn=_hl_pol,
                 export_filename="fg_firewall_policies.csv",
-                caption=f"{len(rows)} policies",
+                caption=f"{len(rows)} policies · ✅ {en} active · 🔴 {dis} disabled",
             )
         else:
             st.info("No firewall policies found.")
 
     # ── Proxy Policy ──────────────────────────────────────────
-    with tab_proxy:
-        st.markdown("#### Proxy Policies")
+    elif tab == "Proxy Policy":
         rows = parser.parse_proxy_policy()
 
         def _hl_pp(row):
             if str(row.get("Status", "")).lower() == "disable":
-                return ["background-color:#fff3cd"] * len(row)
+                return [_dis_style] * len(row)
             return [""] * len(row)
 
         if rows:
+            en = sum(1 for r in rows if str(r.get("Status", "")).lower() != "disable")
+            dis = len(rows) - en
             st_table(
                 rows,
                 key="fg_proxy_pol",
                 style_fn=_hl_pp,
                 export_filename="fg_proxy_policies.csv",
+                caption=f"{len(rows)} policies · ✅ {en} active · 🔴 {dis} disabled",
             )
         else:
             st.info("No proxy policies found.")
 
     # ── Auth Rules ────────────────────────────────────────────
-    with tab_auth:
-        st.markdown("#### Authentication Rules")
+    elif tab == "Auth Rules":
+        render_section_heading("Authentication Rules")
         rows = parser.parse_auth_rules()
         if rows:
             st_table(rows, key="fg_auth_rules", export_filename="fg_auth_rules.csv")
@@ -474,19 +414,18 @@ def render_policy_objects(parser):
             st.info("No authentication rules found.")
 
     # ── Addresses ─────────────────────────────────────────────
-    with tab_addr:
-        st.markdown("#### Addresses")
+    elif tab == "Addresses":
+        render_section_heading("Addresses")
         addr = parser.parse_addresses()
-        a1, a2, a3, a4, a5, a6 = st.tabs(
-            [
-                "Subnet / IP Mask",
-                "IP Range",
-                "FQDN",
-                "Interface Subnet",
-                "Address Groups",
-                "Host Regex",
-            ]
-        )
+        addr_specs = {
+            "Subnet / IP Mask": ("subnet", "subnet", "Subnet"),
+            "IP Range": ("iprange", "iprange", "IP Range"),
+            "FQDN": ("fqdn", "fqdn", "FQDN"),
+            "Interface Subnet": ("ipmask", "ipmask", "Interface Subnet"),
+            "Address Groups": ("groups", "groups", "Address Groups"),
+            "Host Regex": ("regex", "regex", "Host Regex"),
+        }
+        addr_tab = lazy_tabs(list(addr_specs), key="fg_po_addr_sub")
         _INTERNAL = {
             "network_obj",
             "network",
@@ -495,31 +434,23 @@ def render_policy_objects(parser):
             "start_int",
             "end_int",
         }
-        for subtab, data_key, key_sfx, label in [
-            (a1, "subnet", "subnet", "Subnet"),
-            (a2, "iprange", "iprange", "IP Range"),
-            (a3, "fqdn", "fqdn", "FQDN"),
-            (a4, "ipmask", "ipmask", "Interface Subnet"),
-            (a5, "groups", "groups", "Address Groups"),
-            (a6, "regex", "regex", "Host Regex"),
-        ]:
-            with subtab:
-                raw = addr.get(data_key, [])
-                clean = [
-                    {k: v for k, v in r.items() if k not in _INTERNAL} for r in raw
-                ]
-                if clean:
-                    st_table(
-                        clean,
-                        key=f"fg_addr_{key_sfx}",
-                        export_filename=f"fg_addr_{key_sfx}.csv",
-                    )
-                else:
-                    st.info(f"No {label} addresses.")
+        data_key, key_sfx, label = addr_specs[addr_tab]
+        raw = addr.get(data_key, [])
+        clean = [
+            {k: v for k, v in r.items() if k not in _INTERNAL} for r in raw
+        ]
+        if clean:
+            st_table(
+                clean,
+                key=f"fg_addr_{key_sfx}",
+                export_filename=f"fg_addr_{key_sfx}.csv",
+            )
+        else:
+            st.info(f"No {label} addresses.")
 
     # ── Services ──────────────────────────────────────────────
-    with tab_svc:
-        st.markdown("#### Services")
+    elif tab == "Services":
+        render_section_heading("Services")
         svc_data = parser.parse_services()
         categories = svc_data.get("categories", [])
         services = svc_data.get("services", [])
@@ -537,8 +468,8 @@ def render_policy_objects(parser):
             st_table(filtered, key="fg_services", export_filename="fg_services.csv")
 
     # ── Schedules ─────────────────────────────────────────────
-    with tab_sched:
-        st.markdown("#### Schedules")
+    elif tab == "Schedules":
+        render_section_heading("Schedules")
         rows = parser.parse_schedules()
         if rows:
             st_table(rows, key="fg_schedules", export_filename="fg_schedules.csv")
@@ -546,8 +477,8 @@ def render_policy_objects(parser):
             st.info("No schedules found.")
 
     # ── Virtual IPs ───────────────────────────────────────────
-    with tab_vip:
-        st.markdown("#### Virtual IPs (NAT)")
+    elif tab == "Virtual IPs":
+        render_section_heading("Virtual IPs (NAT)")
         rows = parser.parse_vip()
         if rows:
             st_table(rows, key="fg_vips", export_filename="fg_virtual_ips.csv")
@@ -555,8 +486,8 @@ def render_policy_objects(parser):
             st.info("No Virtual IPs found.")
 
     # ── IP Pools ──────────────────────────────────────────────
-    with tab_pool:
-        st.markdown("#### IP Pools")
+    elif tab == "IP Pools":
+        render_section_heading("IP Pools")
         rows = parser.parse_ip_pools()
         if rows:
             st_table(rows, key="fg_ip_pools", export_filename="fg_ip_pools.csv")
@@ -564,8 +495,8 @@ def render_policy_objects(parser):
             st.info("No IP pools found.")
 
     # ── Protocol Options ──────────────────────────────────────
-    with tab_proto:
-        st.markdown("#### Protocol Options")
+    elif tab == "Protocol Options":
+        render_section_heading("Protocol Options")
         rows = parser.parse_protocol_options()
         if not rows:
             st.info("No protocol options profiles found.")
@@ -578,8 +509,8 @@ def render_policy_objects(parser):
             )
 
     # ── Traffic Shaping ───────────────────────────────────────
-    with tab_shaper:
-        st.markdown("#### Traffic Shaping")
+    elif tab == "Traffic Shaping":
+        render_section_heading("Traffic Shaping")
         rows = parser.parse_traffic_shaping()
         if rows:
             st_table(
@@ -589,8 +520,8 @@ def render_policy_objects(parser):
             st.info("No traffic shapers found.")
 
     # ── Virtual Servers ───────────────────────────────────────
-    with tab_vserver:
-        st.markdown("#### Virtual Servers")
+    elif tab == "Virtual Servers":
+        render_section_heading("Virtual Servers")
         rows = parser.parse_virtual_servers()
         if rows:
             st_table(rows, key="fg_vservers", export_filename="fg_virtual_servers.csv")
@@ -598,8 +529,8 @@ def render_policy_objects(parser):
             st.info("No virtual servers found.")
 
     # ── Health Check ──────────────────────────────────────────
-    with tab_hc:
-        st.markdown("#### Health Checks (LDB Monitor)")
+    elif tab == "Health Check":
+        render_section_heading("Health Checks (LDB Monitor)")
         rows = parser.parse_health_check()
         if rows:
             st_table(
@@ -607,3 +538,60 @@ def render_policy_objects(parser):
             )
         else:
             st.info("No health check monitors found.")
+
+    elif tab == "Security Profiles":
+        from views.security_view import render_security
+
+        render_security(parser)
+
+
+def render_policy_objects(parser):
+    tab = lazy_tabs(
+        [
+            "Firewall Policy",
+            "Proxy Policy",
+            "Auth Rules",
+            "Addresses",
+            "Services",
+            "Schedules",
+            "Virtual IPs",
+            "IP Pools",
+            "Protocol Options",
+            "Traffic Shaping",
+            "Virtual Servers",
+            "Health Check",
+        ],
+        key="fg_po_tab",
+    )
+    _render_po_tab(parser, tab)
+
+
+def render_fg_policies(parser):
+    tab = lazy_tabs(
+        [
+            "Firewall Policy",
+            "Proxy Policy",
+            "Auth Rules",
+            "Virtual IPs",
+            "IP Pools",
+            "Traffic Shaping",
+            "Virtual Servers",
+            "Health Check",
+        ],
+        key="fg_policies_tab",
+    )
+    _render_po_tab(parser, tab)
+
+
+def render_fg_objects_security(parser):
+    tab = lazy_tabs(
+        [
+            "Addresses",
+            "Services",
+            "Schedules",
+            "Security Profiles",
+            "Protocol Options",
+        ],
+        key="fg_objects_sec_tab",
+    )
+    _render_po_tab(parser, tab)

@@ -9,55 +9,37 @@ contrasting palette so text/backgrounds stay readable in either mode.
 import streamlit as st
 import pandas as pd
 from views.table_utils import st_table
+from views.ui_theme import (
+    get_palette,
+    get_theme_mode,
+    lazy_tabs,
+    render_kv,
+    render_mode_tile,
+    render_section_heading,
+    render_status_card,
+    render_tile_badge,
+    render_toggle,
+)
 
 
 def _palette():
-    """Theme-aware colors, recomputed each render since the user can toggle
-    the theme at any time via st.session_state.theme."""
-    theme = st.session_state.get("theme", "dark")
-    if theme == "dark":
-        return {
-            "text": "#e6edf3",
-            "text_dim": "#8b949e",
-            "off_bg": "#21262d",
-            "off_fg": "#8b949e",
-            "sel_bg": "#3a7bd5",
-            "unsel_bg": "#21262d",
-            "unsel_fg": "#8b949e",
-        }
-    else:
-        return {
-            "text": "#1f2328",
-            "text_dim": "#57606a",
-            "off_bg": "#eaeef2",
-            "off_fg": "#57606a",
-            "sel_bg": "#0969da",
-            "unsel_bg": "#eaeef2",
-            "unsel_fg": "#57606a",
-        }
+    p = get_palette()
+    return {
+        "text": p["text"],
+        "text_dim": p["text_muted"],
+        "off_bg": p["surface_alt"],
+        "off_fg": p["text_muted"],
+        "sel_bg": p["accent"],
+        "unsel_bg": p["surface_alt"],
+        "unsel_fg": p["text_muted"],
+    }
 
 
 def _toggle(label, value):
-    pal = _palette()
-    on = str(value).lower() in ["enable", "on", "1", "true"]
-    # ON/OFF fill colors carry their own contrast (green/gray chip on
-    # white text) so they're left as literal values, but the row
-    # background/label now adapt to the theme instead of assuming light mode.
-    color = "#2ecc71" if on else pal["off_fg"]
-    bg = "#e8f8f0" if on else pal["off_bg"]
-    text = "ON" if on else "OFF"
-    st.markdown(
-        f'<div style="display:flex;align-items:center;justify-content:space-between;'
-        f'background:{bg};border-radius:8px;padding:8px 14px;margin:4px 0;">'
-        f'<span style="font-size:13px;color:{pal["text"]}">{label}</span>'
-        f'<span style="background:{color};color:white;padding:2px 12px;'
-        f'border-radius:12px;font-size:12px;font-weight:bold">{text}</span></div>',
-        unsafe_allow_html=True,
-    )
+    render_toggle(label, value)
 
 
 def _scope_selector(current_scope):
-    pal = _palette()
     scopes = [
         ("off", "Off"),
         ("admin", "Admin"),
@@ -66,33 +48,13 @@ def _scope_selector(current_scope):
     ]
     cols = st.columns(len(scopes))
     for col, (val, label) in zip(cols, scopes):
-        is_sel = current_scope.lower() == val
-        bg = pal["sel_bg"] if is_sel else pal["unsel_bg"]
-        fg = "white" if is_sel else pal["unsel_fg"]
-        col.markdown(
-            f'<div style="background:{bg};color:{fg};border-radius:8px;padding:10px;'
-            f'text-align:center;font-weight:{"bold" if is_sel else "normal"};font-size:13px">'
-            f'{label}{"  ✓" if is_sel else ""}</div>',
-            unsafe_allow_html=True,
-        )
+        render_mode_tile(label, active=(current_scope.lower() == val), container=col)
 
 
-def render_system(parser):
-    st.subheader("System")
-
-    tab_admin, tab_profile, tab_settings, tab_ha, tab_snmp = st.tabs(
-        [
-            "Administrators",
-            "Admin Profiles",
-            "Settings",
-            "HA",
-            "SNMP",
-        ]
-    )
-
+def _render_sys_tab(parser, tab: str) -> None:
     # ── Administrators — uses st_table ────────────────────────
-    with tab_admin:
-        st.markdown("#### Administrators")
+    if tab == "Administrators":
+        render_section_heading("Administrators")
         rows = parser.parse_admins()
         if not rows:
             st.info("No administrators configured.")
@@ -101,10 +63,13 @@ def render_system(parser):
                 rows,
                 key=lambda x: (0 if x["Profile"] == "super_admin" else 1, x["Name"]),
             )
+            pal = get_palette()
+            is_dark = get_theme_mode() == "dark"
 
             def _hl_admin(row):
                 if row.get("Profile") == "super_admin":
-                    return ["background-color:#fef9e7"] * len(row)
+                    style = f"background-color:#3d2f18;color:{pal['text']}" if is_dark else "background-color:#fef9e7;color:#1c1829"
+                    return [style] * len(row)
                 return [""] * len(row)
 
             st_table(
@@ -112,12 +77,11 @@ def render_system(parser):
                 key="fg_admins",
                 style_fn=_hl_admin,
                 export_filename="fg_administrators.csv",
-                caption="🌟 Yellow = super_admin",
+                caption="Highlighted rows = super_admin",
             )
 
     # ── Admin Profiles ────────────────────────────────────────
-    with tab_profile:
-        st.markdown("#### Admin Profiles")
+    elif tab == "Admin Profiles":
         profiles = parser.parse_accprofiles()
         if not profiles:
             st.info("No admin profiles configured.")
@@ -142,17 +106,16 @@ def render_system(parser):
                     cols = st.columns(len(perm_cols))
                     for col, perm in zip(cols, perm_cols):
                         val = prof.get(perm, "None")
-                        bg = COLOURS.get(val, "#95a5a6")
-                        col.markdown(
-                            f'<div style="text-align:center;padding:6px 2px">'
-                            f'<div style="font-size:10px;color:#666;margin-bottom:4px">{perm}</div>'
-                            f'<span style="background:{bg};color:white;padding:3px 8px;'
-                            f'border-radius:8px;font-size:11px;font-weight:bold">{val}</span></div>',
-                            unsafe_allow_html=True,
+                        tone = (
+                            "allow"
+                            if val == "Read/Write"
+                            else ("info" if val == "Read" else "neutral")
                         )
+                        render_tile_badge(perm, val, tone, container=col)
 
     # ── Settings ──────────────────────────────────────────────
-    with tab_settings:
+    elif tab == "Settings":
+        render_section_heading("System Settings")
         s = parser.parse_system_settings()
         if not s:
             st.info("No system settings found.")
@@ -183,62 +146,59 @@ def render_system(parser):
                 st.metric("Admin Lockout Threshold", s["admin_lockout_threshold"])
 
     # ── HA ────────────────────────────────────────────────────
-    with tab_ha:
+    elif tab == "HA":
+        render_section_heading("High Availability")
         ha = parser.get_ha_config()
 
         if not ha.get("enabled"):
-            st.info("ℹ️ HA is not configured (Standalone mode).")
-
+            render_status_card("Not Enabled", "Standalone mode", tone="neutral")
         else:
+            mode_label = str(ha.get("mode", "Enabled"))
+            tone = "allow" if "passive" in mode_label.lower() else "info"
+            pickup_on = str(ha.get("session_pickup", "disable")).lower() == "enable"
+            render_status_card(
+                mode_label,
+                f"Group Name: {ha.get('group_name', '-')}",
+                tone=tone,
+            )
             c1, c2, c3, c4 = st.columns(4)
-            c1.metric("Mode", ha.get("mode", "-"))
+            c1.metric("Mode", mode_label)
             c2.metric("Group Name", ha.get("group_name", "-"))
             c3.metric("Priority", ha.get("priority", "-"))
-            c4.metric(
-                "Session Pickup",
-                "🟢 ON" if ha.get("session_pickup") == "enable" else "⚪ OFF",
-            )
+            c4.metric("Session Pickup", "Enabled" if pickup_on else "Disabled")
 
             st.divider()
-
             _toggle("Override", ha.get("override", "disable"))
 
-            st.subheader("Heartbeat Interfaces")
-
-            if ha.get("heartbeat_interfaces"):
-                st.write(", ".join(ha["heartbeat_interfaces"]))
-            else:
-                st.write("")
-
-            st.subheader("Monitor Interfaces")
-
-            if ha.get("monitor_interfaces"):
-                st.write(", ".join(ha["monitor_interfaces"]))
-            else:
-                st.write("")
+            render_section_heading("HA Interfaces")
+            hb = ", ".join(ha.get("heartbeat_interfaces") or []) or "None"
+            mon = ", ".join(ha.get("monitor_interfaces") or []) or "None"
+            render_kv("Heartbeat Interfaces", hb)
+            render_kv("Monitor Interfaces", mon)
 
             st.divider()
-
-            st.subheader("Management Interface Reservation")
-
+            render_section_heading("Management Interface Reservation")
             _toggle("HA Management", ha.get("ha_mgmt_status", "disable"))
 
             if ha.get("ha_mgmt_status") == "enable":
-
-                for m in ha.get("ha_mgmt_interfaces", []):
-
-                    st.markdown(f"""
-    **Interface:** {m['interface']}
-
-    **Gateway:** {m['gateway']}
-
-    **Destination Subnet:** {m['destination']}
-    """)
-                    st.divider()
+                mgmt_rows = [
+                    {
+                        "Interface": m.get("interface", "-"),
+                        "Gateway": m.get("gateway", "-"),
+                        "Destination Subnet": m.get("destination", "-"),
+                    }
+                    for m in ha.get("ha_mgmt_interfaces", [])
+                ]
+                if mgmt_rows:
+                    st_table(
+                        mgmt_rows,
+                        key="fg_ha_mgmt_ifaces",
+                        export_filename="fg_ha_mgmt_interfaces.csv",
+                    )
 
     # ── SNMP ──────────────────────────────────────────────────
-    with tab_snmp:
-        st.markdown("#### SNMP")
+    elif tab == "SNMP":
+        render_section_heading("SNMP")
         try:
             snmp = parser.parse_snmp()
         except AttributeError:
@@ -251,7 +211,7 @@ def render_system(parser):
             c2.metric("Sys Location", snmp.get("location", "-"))
             communities = snmp.get("communities", [])
             if communities:
-                st.markdown("**Communities**")
+                render_section_heading("Communities")
                 st_table(
                     communities,
                     key="fg_snmp_communities",
@@ -259,7 +219,47 @@ def render_system(parser):
                 )
             users = snmp.get("users", [])
             if users:
-                st.markdown("**SNMPv3 Users**")
+                render_section_heading("SNMPv3 Users")
                 st_table(
                     users, key="fg_snmpv3_users", export_filename="fg_snmpv3_users.csv"
                 )
+
+    elif tab == "Log Settings":
+        from views.log_settings_view import _log_settings_tab
+
+        _log_settings_tab(parser)
+
+    elif tab == "Threat Weight":
+        from views.log_settings_view import _threat_weight_tab
+
+        _threat_weight_tab(parser)
+
+
+def render_system(parser):
+    tab = lazy_tabs(
+        [
+            "Administrators",
+            "Admin Profiles",
+            "Settings",
+            "HA",
+            "SNMP",
+        ],
+        key="fg_sys_tab",
+    )
+    _render_sys_tab(parser, tab)
+
+
+def render_fg_system_logging(parser):
+    tab = lazy_tabs(
+        [
+            "Administrators",
+            "Admin Profiles",
+            "Settings",
+            "HA",
+            "SNMP",
+            "Log Settings",
+            "Threat Weight",
+        ],
+        key="fg_sys_log_tab",
+    )
+    _render_sys_tab(parser, tab)

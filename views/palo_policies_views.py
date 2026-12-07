@@ -4,32 +4,43 @@ import streamlit as st
 import pandas as pd
 from parsers.palo_policies import PaloPoliciesParser
 from views.table_utils import st_table
+from views.ui_theme import (
+    get_palette,
+    lazy_tabs,
+    render_badge_row,
+    render_callout,
+    render_status_card,
+)
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
 
 def _legend():
-    st.markdown(
-        '<div style="display:flex;gap:14px;margin-bottom:8px;font-size:12px;flex-wrap:wrap">'
-        "<span>⬜ Enabled</span>"
-        "<span>🔴 Disabled</span>"
-        "<span>🟣 Panorama</span>"
-        "</div>",
-        unsafe_allow_html=True,
+    render_badge_row(
+        [
+            ("Enabled", "neutral"),
+            ("Disabled", "deny"),
+            ("Panorama", "info"),
+        ]
     )
 
 
 def _policy_style(df: pd.DataFrame):
-    """Returns a style_fn that colours disabled/panorama rows."""
+    """Returns a style_fn that colours disabled/panorama rows using active theme tokens."""
+    pal = get_palette()
     disabled_mask = df.get("_disabled", pd.Series([False] * len(df))).tolist()
     panorama_mask = df.get("_panorama", pd.Series([False] * len(df))).tolist()
 
     def _fn(row):
         idx = row.name
         if idx < len(disabled_mask) and disabled_mask[idx]:
-            return ["background-color:#fdecea;color:#999"] * len(row)
+            return [
+                f"background-color:{pal['row_disabled_bg']};color:{pal['row_disabled_fg']}"
+            ] * len(row)
         if idx < len(panorama_mask) and panorama_mask[idx]:
-            return ["background-color:#f3e5f5"] * len(row)
+            return [
+                f"background-color:{pal['row_panorama_bg']};color:{pal['row_panorama_fg']}"
+            ] * len(row)
         return [""] * len(row)
 
     return _fn
@@ -58,8 +69,16 @@ def _show_policy(rows, key: str, label: str = ""):
     )
 
 
+@st.fragment
 def _test_match_widget(parser, policy_type):
-    with st.expander("🔍 Test Policy Match", expanded=False):
+    with st.expander("🔍 Policy Lookup", expanded=False):
+        render_callout(
+            [
+                ("Evaluated ", False),
+                ("top-to-bottom", True),
+                (" across matching zones, interfaces, addresses, and service. First match wins.", False),
+            ]
+        )
         zones = ["any"] + parser.get_zones_list()
         intfs = ["any"] + (getattr(parser, "get_interfaces_list", lambda: [])())
         c1, c2 = st.columns(2)
@@ -78,14 +97,14 @@ def _test_match_widget(parser, policy_type):
             dst_ip = st.text_input(
                 "Destination IP", placeholder="8.8.8.8", key=f"dip_{policy_type}"
             )
-            dst_p = st.text_input("Dest Port", value="443", key=f"dp_{policy_type}")
+            dst_p = st.text_input("Destination Port", value="443", key=f"dp_{policy_type}")
         proto = st.selectbox(
             "Protocol", ["tcp", "udp", "icmp", "any"], key=f"pr_{policy_type}"
         )
 
-        if st.button("Trace Traffic Match", key=f"btn_{policy_type}"):
+        if st.button("▶ Evaluate Policy", key=f"btn_{policy_type}", type="primary"):
             if not src_ip or not dst_ip:
-                st.error("Please enter both Source and Destination IP addresses.")
+                st.warning("Please enter both Source and Destination IP addresses.")
             else:
                 res = parser.test_policy_match(
                     policy_type,
@@ -100,26 +119,26 @@ def _test_match_widget(parser, policy_type):
                     proto,
                 )
                 if res["matched"]:
-                    st.success("✅ **Traffic Matched!**")
-                    st.write(f"**Result:** {res['reason']}")
-                    if res.get("rule"):
+                    rule = res.get("rule") or {}
+                    action = str(rule.get("Action", "allow")).lower()
+                    tone = "deny" if action in ("deny", "drop", "reset-client", "reset-server", "reset-both") else "allow"
+                    render_status_card("First Matching Policy", res["reason"], tone=tone)
+                    if rule:
                         st_table(
-                            [res["rule"]],
+                            [rule],
                             key=f"match_result_{policy_type}",
                             export_filename=f"pa_match_{policy_type}.csv",
+                            use_fragment=False,
                         )
                 else:
-                    st.error("🚫 **Traffic Dropped**")
-                    st.info(res["reason"])
+                    render_status_card("No Matching Policy", res["reason"], tone="deny")
 
 
 # ── main render ────────────────────────────────────────────────────────────────
 
 
 def render_pa_policies(parser: PaloPoliciesParser):
-    st.markdown("### 📋 Policies")
-
-    tabs = st.tabs(
+    tab = lazy_tabs(
         [
             "Security",
             "NAT",
@@ -131,42 +150,37 @@ def render_pa_policies(parser: PaloPoliciesParser):
             "Authentication",
             "DoS Protection",
             "SD-WAN",
-        ]
+        ],
+        key="pa_pol_tab",
     )
 
-    with tabs[0]:
-        st.markdown("#### 🛡️ Security Policies")
+    if tab == "Security":
         _legend()
         _test_match_widget(parser, "security")
         _show_policy(parser.get_security_rules(), "pa_security_rules", "Security rules")
 
-    with tabs[1]:
-        st.markdown("#### 🔄 NAT Rules")
+    elif tab == "NAT":
         _legend()
         _test_match_widget(parser, "nat")
         _show_policy(parser.get_nat_rules(), "pa_nat_rules", "NAT rules")
 
-    with tabs[2]:
-        st.markdown("#### 📶 QoS Rules")
+    elif tab == "QoS":
         _legend()
         _show_policy(parser.get_qos_rules(), "pa_qos_rules", "QoS rules")
 
-    with tabs[3]:
-        st.markdown("#### ↗️ Policy Based Forwarding")
+    elif tab == "Policy Based Forwarding":
         _legend()
         _test_match_widget(parser, "pbf")
         _show_policy(parser.get_pbf_rules(), "pa_pbf_rules", "PBF rules")
 
-    with tabs[4]:
-        st.markdown("#### 🔓 Decryption Policies")
+    elif tab == "Decryption":
         _legend()
         _test_match_widget(parser, "decryption")
         _show_policy(
             parser.get_decryption_rules(), "pa_decrypt_rules", "Decryption rules"
         )
 
-    with tabs[5]:
-        st.markdown("#### 🔭 Tunnel Inspection")
+    elif tab == "Tunnel Inspection":
         _legend()
         _show_policy(
             parser.get_tunnel_inspection_rules(),
@@ -174,26 +188,22 @@ def render_pa_policies(parser: PaloPoliciesParser):
             "Tunnel inspection rules",
         )
 
-    with tabs[6]:
-        st.markdown("#### 🔀 Application Override")
+    elif tab == "App Override":
         _legend()
         _show_policy(
             parser.get_app_override_rules(), "pa_appov_rules", "App override rules"
         )
 
-    with tabs[7]:
-        st.markdown("#### 🔑 Authentication")
+    elif tab == "Authentication":
         _legend()
         _test_match_widget(parser, "auth")
         _show_policy(parser.get_auth_rules(), "pa_auth_rules", "Authentication rules")
 
-    with tabs[8]:
-        st.markdown("#### 🛡️ DoS Protection")
+    elif tab == "DoS Protection":
         _legend()
         _test_match_widget(parser, "dos")
         _show_policy(parser.get_dos_rules(), "pa_dos_rules", "DoS rules")
 
-    with tabs[9]:
-        st.markdown("#### 🌐 SD-WAN Rules")
+    elif tab == "SD-WAN":
         _legend()
         _show_policy(parser.get_sdwan_rules(), "pa_sdwan_rules", "SD-WAN rules")

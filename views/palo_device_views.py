@@ -8,30 +8,23 @@ Every table uses st_table() → free-text search + column filter + CSV export.
 from __future__ import annotations
 import streamlit as st
 from views.table_utils import st_table
+from views.ui_theme import (
+    lazy_tabs,
+    render_kv,
+    render_section_heading,
+    render_status_card,
+    render_toggle,
+)
 
 # ── small helpers ──────────────────────────────────────────────────────────────
 
 
 def _kv(label: str, value: str):
-    st.markdown(
-        f'<div style="display:flex;justify-content:space-between;align-items:center;'
-        f'padding:6px 4px;border-bottom:1px solid #30363d22;font-size:13px">'
-        f'<span style="color:#8b949e">{label}</span>'
-        f'<b style="color:#e6edf3">{value}</b></div>',
-        unsafe_allow_html=True,
-    )
+    render_kv(label, value)
 
 
 def _toggle(label: str, val: str):
-    on = str(val).lower() in ("yes", "enable", "true", "1")
-    c, t = ("#3fb950", "✅ Enabled") if on else ("#f85149", "❌ Disabled")
-    st.markdown(
-        f'<div style="display:flex;justify-content:space-between;padding:6px 4px;'
-        f'border-bottom:1px solid #30363d22;font-size:13px">'
-        f'<span style="color:#8b949e">{label}</span>'
-        f'<span style="color:{c};font-weight:700">{t}</span></div>',
-        unsafe_allow_html=True,
-    )
+    render_toggle(label, val)
 
 
 def _dict_table(d: dict, key: str, fname: str):
@@ -44,14 +37,7 @@ def _dict_table(d: dict, key: str, fname: str):
 
 
 def _section(icon: str, title: str):
-    st.markdown(
-        f'<div style="display:flex;align-items:center;gap:8px;margin:18px 0 8px;'
-        f'border-left:3px solid #3a7bd5;padding-left:10px">'
-        f'<span style="font-size:15px">{icon}</span>'
-        f'<span style="font-size:15px;font-weight:700;color:#e6edf3">{title}</span>'
-        f"</div>",
-        unsafe_allow_html=True,
-    )
+    render_section_heading(title)
 
 
 # ── HA rendering ───────────────────────────────────────────────────────────────
@@ -62,11 +48,15 @@ def _render_ha(parser):
 
     enabled_raw = str(gen.get("enabled", "no")).lower()
     if enabled_raw not in ("yes", "true", "1", "enable"):
-        st.info("ℹ️ High Availability is **disabled** on this device.")
+        render_status_card("Not Enabled", "Standalone mode", tone="neutral")
         return
 
     mode = gen.get("mode", "active-passive").upper()
-    st.success(f"✅ HA Mode: **{mode}**  |  Group ID: **{gen.get('group_id','-')}**")
+    render_status_card(
+        f"HA Mode: {mode}",
+        f"Group ID: {gen.get('group_id', '-')}",
+        tone="allow" if "PASSIVE" in mode else "info",
+    )
 
     # General / Election Settings
     with st.expander("⚙️ General / Election Settings", expanded=True):
@@ -101,16 +91,14 @@ def _render_ha(parser):
             pls = "shutdown"
             mfhd = "1"
 
-        pls_color = "#d29922" if pls.lower() == "auto" else "#3fb950"
+        pls_tone = "warn" if pls.lower() == "auto" else "ok"
         c1, c2 = st.columns(2)
         with c1:
-            st.markdown(
-                f'<div style="padding:6px 4px;font-size:13px">'
-                f"Passive Link State: "
-                f'<span style="color:{pls_color};font-weight:700">{pls.upper()}</span>'
-                f'<span style="font-size:11px;color:#8b949e"> (default: Shutdown)</span>'
-                f"</div>",
-                unsafe_allow_html=True,
+            render_kv(
+                "Passive Link State",
+                pls.upper(),
+                label_hint="default: Shutdown",
+                value_tone=pls_tone,
             )
         with c2:
             _kv("Monitor Fail Hold Down (min)", mfhd + " (default: 1)")
@@ -173,40 +161,24 @@ def _render_ha(parser):
 # ── Main render ────────────────────────────────────────────────────────────────
 
 
-def render_pa_device(parser):
-    st.subheader("⚙️ Device")
-
-    tabs = st.tabs(
-        [
-            "Setup",
-            "High Availability",
-            "Administrators",
-            "Auth Profiles",
-            "Certificates",
-            "Server Profiles",
-            "Log Settings",
-            "Session",
-            "User-ID",
-        ]
-    )
-
+def _render_pa_device_tab(parser, tab: str, *, include_local_users: bool = True) -> None:
     # ── Setup ──────────────────────────────────────────────────────────────
-    with tabs[0]:
-        st.markdown("#### General Settings")
+    if tab == "Setup":
+        render_section_heading("General Settings")
         _dict_table(
             parser.get_general_settings(),
             key="pa_gen_settings",
             fname="pa_general_settings.csv",
         )
 
-        st.markdown("#### Management Interface")
+        render_section_heading("Management Interface")
         _dict_table(
             parser.get_mgmt_interface(),
             key="pa_mgmt_iface",
             fname="pa_mgmt_interface.csv",
         )
 
-        st.markdown("#### Management Services")
+        render_section_heading("Management Services")
         svc = parser.get_mgmt_services()
         if svc:
             _toggle(
@@ -216,42 +188,42 @@ def render_pa_device(parser):
             _toggle("HTTPS", "no" if svc.get("disable_https", "no") == "yes" else "yes")
             _toggle("SSH", "no" if svc.get("disable_ssh", "no") == "yes" else "yes")
 
-        st.markdown("#### Services (DNS / NTP)")
+        render_section_heading("Services (DNS / NTP)")
         _dict_table(
             parser.get_services_config(),
             key="pa_svc_cfg",
             fname="pa_services_config.csv",
         )
 
-        st.markdown("#### Service Routes")
+        render_section_heading("Service Routes")
         rows = parser.get_service_routes()
         if rows:
             st_table(rows, key="pa_svc_routes", export_filename="pa_service_routes.csv")
         else:
             st.info("No service routes configured.")
 
-        st.markdown("#### Panorama")
+        render_section_heading("Panorama")
         _dict_table(
             parser.get_panorama_settings(),
             key="pa_panorama",
             fname="pa_panorama_settings.csv",
         )
 
-        st.markdown("#### Logging Settings")
+        render_section_heading("Logging Settings")
         _dict_table(
             parser.get_logging_settings(),
             key="pa_logging",
             fname="pa_logging_settings.csv",
         )
 
-        st.markdown("#### Authentication Settings")
+        render_section_heading("Authentication Settings")
         _dict_table(
             parser.get_auth_settings(),
             key="pa_auth_settings",
             fname="pa_auth_settings.csv",
         )
 
-        st.markdown("#### Password Complexity")
+        render_section_heading("Password Complexity")
         _dict_table(
             parser.get_password_complexity(),
             key="pa_pwd_complex",
@@ -259,19 +231,19 @@ def render_pa_device(parser):
         )
 
     # ── High Availability ──────────────────────────────────────────────────
-    with tabs[1]:
+    elif tab == "High Availability":
         _render_ha(parser)
 
     # ── Administrators ─────────────────────────────────────────────────────
-    with tabs[2]:
-        st.markdown("#### Administrators")
+    elif tab == "Administrators":
+        render_section_heading("Administrators")
         rows = parser.get_admins()
         if rows:
             st_table(rows, key="pa_admins", export_filename="pa_admins.csv")
         else:
             st.info("No administrator accounts found.")
 
-        st.markdown("#### Password Profiles")
+        render_section_heading("Password Profiles")
         rows = parser.get_password_profiles()
         if rows:
             st_table(
@@ -280,67 +252,87 @@ def render_pa_device(parser):
         else:
             st.info("No password profiles found.")
 
-        st.markdown("#### Admin Roles")
+        render_section_heading("Admin Roles")
         rows = parser.get_admin_roles()
         if rows:
             st_table(rows, key="pa_admin_roles", export_filename="pa_admin_roles.csv")
         else:
             st.info("No admin roles found.")
 
-        st.markdown("#### Local Users")
+        if include_local_users:
+            render_section_heading("Local Users")
+            rows = parser.get_local_users()
+            if rows:
+                st_table(rows, key="pa_local_users", export_filename="pa_local_users.csv")
+            else:
+                st.info("No local users found.")
+
+            render_section_heading("Local User Groups")
+            rows = parser.get_local_user_groups()
+            if rows:
+                st_table(
+                    rows, key="pa_local_groups", export_filename="pa_local_user_groups.csv"
+                )
+            else:
+                st.info("No local user groups found.")
+
+    elif tab == "Local Users & Groups":
+        render_section_heading("Local Users")
         rows = parser.get_local_users()
         if rows:
-            st_table(rows, key="pa_local_users", export_filename="pa_local_users.csv")
+            st_table(rows, key="pa_local_users_tab", export_filename="pa_local_users.csv")
         else:
             st.info("No local users found.")
 
-        st.markdown("#### Local User Groups")
+        render_section_heading("Local User Groups")
         rows = parser.get_local_user_groups()
         if rows:
             st_table(
-                rows, key="pa_local_groups", export_filename="pa_local_user_groups.csv"
+                rows,
+                key="pa_local_groups_tab",
+                export_filename="pa_local_user_groups.csv",
             )
         else:
             st.info("No local user groups found.")
 
     # ── Auth Profiles ──────────────────────────────────────────────────────
-    with tabs[3]:
-        st.markdown("#### Authentication Profiles")
+    elif tab == "Auth Profiles":
+        render_section_heading("Authentication Profiles")
         rows = parser.get_auth_profiles()
         if rows:
             st_table(rows, key="pa_auth_profs", export_filename="pa_auth_profiles.csv")
         else:
             st.info("No authentication profiles found.")
 
-        st.markdown("#### Authentication Sequences")
+        render_section_heading("Authentication Sequences")
         rows = parser.get_auth_sequences()
         if rows:
             st_table(rows, key="pa_auth_seqs", export_filename="pa_auth_sequences.csv")
         else:
             st.info("No authentication sequences found.")
 
-        st.markdown("#### RADIUS Profiles")
+        render_section_heading("RADIUS Profiles")
         rows = parser.get_radius_profiles()
         if rows:
             st_table(rows, key="pa_radius", export_filename="pa_radius_profiles.csv")
         else:
             st.info("No RADIUS profiles found.")
 
-        st.markdown("#### LDAP Profiles")
+        render_section_heading("LDAP Profiles")
         rows = parser.get_ldap_profiles()
         if rows:
             st_table(rows, key="pa_ldap", export_filename="pa_ldap_profiles.csv")
         else:
             st.info("No LDAP profiles found.")
 
-        st.markdown("#### TACACS+ Profiles")
+        render_section_heading("TACACS+ Profiles")
         rows = parser.get_tacacs_profiles()
         if rows:
             st_table(rows, key="pa_tacacs", export_filename="pa_tacacs_profiles.csv")
         else:
             st.info("No TACACS+ profiles found.")
 
-        st.markdown("#### Kerberos Profiles")
+        render_section_heading("Kerberos Profiles")
         rows = parser.get_kerberos_profiles()
         if rows:
             st_table(
@@ -349,14 +341,14 @@ def render_pa_device(parser):
         else:
             st.info("No Kerberos profiles found.")
 
-        st.markdown("#### SAML IdP Profiles")
+        render_section_heading("SAML IdP Profiles")
         rows = parser.get_saml_idp_profiles()
         if rows:
             st_table(rows, key="pa_saml", export_filename="pa_saml_profiles.csv")
         else:
             st.info("No SAML IdP profiles found.")
 
-        st.markdown("#### MFA Profiles")
+        render_section_heading("MFA Profiles")
         rows = parser.get_mfa_profiles()
         if rows:
             st_table(rows, key="pa_mfa", export_filename="pa_mfa_profiles.csv")
@@ -364,43 +356,43 @@ def render_pa_device(parser):
             st.info("No MFA profiles found.")
 
     # ── Certificates ───────────────────────────────────────────────────────
-    with tabs[4]:
-        st.markdown("#### Certificates")
+    elif tab == "Certificates":
+        render_section_heading("Certificates")
         rows = parser.get_certificates()
         if rows:
             st_table(rows, key="pa_certs", export_filename="pa_certificates.csv")
         else:
             st.info("No certificates found.")
 
-        st.markdown("#### SSL/TLS Service Profiles")
+        render_section_heading("SSL/TLS Service Profiles")
         rows = parser.get_ssl_tls_profiles()
         if rows:
             st_table(rows, key="pa_ssl_tls", export_filename="pa_ssl_tls_profiles.csv")
         else:
             st.info("No SSL/TLS profiles found.")
 
-        st.markdown("#### Certificate Profiles")
+        render_section_heading("Certificate Profiles")
         rows = parser.get_certificate_profiles()
         if rows:
             st_table(rows, key="pa_cert_profs", export_filename="pa_cert_profiles.csv")
         else:
             st.info("No certificate profiles found.")
 
-        st.markdown("#### OCSP Responders")
+        render_section_heading("OCSP Responders")
         rows = parser.get_ocsp_responders()
         if rows:
             st_table(rows, key="pa_ocsp", export_filename="pa_ocsp_responders.csv")
         else:
             st.info("No OCSP responders found.")
 
-        st.markdown("#### SCEP Profiles")
+        render_section_heading("SCEP Profiles")
         rows = parser.get_scep_profiles()
         if rows:
             st_table(rows, key="pa_scep", export_filename="pa_scep_profiles.csv")
         else:
             st.info("No SCEP profiles found.")
 
-        st.markdown("#### SSL Decrypt Exclusions")
+        render_section_heading("SSL Decrypt Exclusions")
         rows = parser.get_ssl_decrypt_exclusions()
         if rows:
             st_table(
@@ -410,50 +402,50 @@ def render_pa_device(parser):
             st.info("No SSL decrypt exclusions found.")
 
     # ── Server Profiles ────────────────────────────────────────────────────
-    with tabs[5]:
-        st.markdown("#### Syslog Profiles")
+    elif tab == "Server Profiles":
+        render_section_heading("Syslog Profiles")
         rows = parser.get_syslog_profiles()
         if rows:
             st_table(rows, key="pa_syslog", export_filename="pa_syslog_profiles.csv")
         else:
             st.info("No syslog profiles found.")
 
-        st.markdown("#### Email Profiles")
+        render_section_heading("Email Profiles")
         rows = parser.get_email_profiles()
         if rows:
             st_table(rows, key="pa_email", export_filename="pa_email_profiles.csv")
         else:
             st.info("No email profiles found.")
 
-        st.markdown("#### SNMP Profiles")
+        render_section_heading("SNMP Profiles")
         rows = parser.get_snmp_profiles()
         if rows:
             st_table(rows, key="pa_snmp", export_filename="pa_snmp_profiles.csv")
         else:
             st.info("No SNMP profiles found.")
 
-        st.markdown("#### HTTP Profiles")
+        render_section_heading("HTTP Profiles")
         rows = parser.get_http_profiles()
         if rows:
             st_table(rows, key="pa_http", export_filename="pa_http_profiles.csv")
         else:
             st.info("No HTTP profiles found.")
 
-        st.markdown("#### Netflow Profiles")
+        render_section_heading("Netflow Profiles")
         rows = parser.get_netflow_profiles()
         if rows:
             st_table(rows, key="pa_netflow", export_filename="pa_netflow_profiles.csv")
         else:
             st.info("No Netflow profiles found.")
 
-        st.markdown("#### SCP Profiles")
+        render_section_heading("SCP Profiles")
         rows = parser.get_scp_profiles()
         if rows:
             st_table(rows, key="pa_scp", export_filename="pa_scp_profiles.csv")
         else:
             st.info("No SCP profiles found.")
 
-        st.markdown("#### SSH Service Profiles")
+        render_section_heading("SSH Service Profiles")
         rows = parser.get_ssh_service_profiles()
         if rows:
             st_table(
@@ -463,10 +455,10 @@ def render_pa_device(parser):
             st.info("No SSH service profiles found.")
 
     # ── Log Settings ───────────────────────────────────────────────────────
-    with tabs[6]:
+    elif tab == "Log Settings":
         log_tabs = parser.get_log_settings_tables()
 
-        st.markdown("#### Syslog (Direct)")
+        render_section_heading("Syslog (Direct)")
         rows = parser.get_syslog_direct()
         if rows:
             st_table(
@@ -475,7 +467,7 @@ def render_pa_device(parser):
         else:
             st.info("No direct syslog config found.")
 
-        st.markdown("#### Scheduled Log Export")
+        render_section_heading("Scheduled Log Export")
         rows = parser.get_scheduled_log_export()
         if rows:
             st_table(
@@ -486,7 +478,7 @@ def render_pa_device(parser):
 
         if log_tabs:
             for tname, trows in log_tabs.items():
-                st.markdown(f"#### {tname}")
+                render_section_heading(tname)
                 if isinstance(trows, list) and trows:
                     safe_key = tname.lower().replace(" ", "_").replace("/", "_")
                     st_table(
@@ -501,42 +493,42 @@ def render_pa_device(parser):
                         export_filename=f"pa_log_{tname[:20]}.csv",
                     )
 
-        st.markdown("#### Alarm Settings")
+        render_section_heading("Alarm Settings")
         alarm = parser.get_alarm_settings()
         if alarm:
             _dict_table(alarm, key="pa_alarms", fname="pa_alarm_settings.csv")
 
     # ── Session ────────────────────────────────────────────────────────────
-    with tabs[7]:
-        st.markdown("#### Session Settings")
+    elif tab == "Session":
+        render_section_heading("Session Settings")
         _dict_table(
             parser.get_session_settings(),
             key="pa_sess_settings",
             fname="pa_session_settings.csv",
         )
 
-        st.markdown("#### Session Timeouts")
+        render_section_heading("Session Timeouts")
         _dict_table(
             parser.get_session_timeouts(),
             key="pa_sess_timeouts",
             fname="pa_session_timeouts.csv",
         )
 
-        st.markdown("#### TCP Settings")
+        render_section_heading("TCP Settings")
         _dict_table(
             parser.get_tcp_settings(),
             key="pa_tcp_settings",
             fname="pa_tcp_settings.csv",
         )
 
-        st.markdown("#### VPN Session Settings")
+        render_section_heading("VPN Session Settings")
         _dict_table(
             parser.get_vpn_session_settings(),
             key="pa_vpn_sess",
             fname="pa_vpn_session_settings.csv",
         )
 
-        st.markdown("#### DLP Settings")
+        render_section_heading("DLP Settings")
         dlp = parser.get_dlp_settings()
         if dlp:
             for section, data in dlp.items():
@@ -547,19 +539,19 @@ def render_pa_device(parser):
                     )
 
     # ── User-ID ────────────────────────────────────────────────────────────
-    with tabs[8]:
+    elif tab == "User-ID":
         uid = parser.get_user_id_info()
         if not uid:
             st.info("No User-ID configuration found.")
         else:
-            st.markdown("#### User-ID Settings")
+            render_section_heading("User-ID Settings")
             _dict_table(
                 uid.get("settings", {}),
                 key="pa_uid_settings",
                 fname="pa_userid_settings.csv",
             )
 
-            st.markdown("#### User-ID Agents")
+            render_section_heading("User-ID Agents")
             rows = uid.get("agents", [])
             if rows:
                 st_table(
@@ -568,7 +560,7 @@ def render_pa_device(parser):
             else:
                 st.info("No User-ID agents configured.")
 
-            st.markdown("#### User-ID Include/Exclude Networks")
+            render_section_heading("User-ID Include/Exclude Networks")
             rows = uid.get("networks", [])
             if rows:
                 st_table(
@@ -577,7 +569,7 @@ def render_pa_device(parser):
                     export_filename="pa_userid_networks.csv",
                 )
 
-            st.markdown("#### Syslog Senders")
+            render_section_heading("Syslog Senders")
             rows = uid.get("syslog_senders", [])
             if rows:
                 st_table(
@@ -587,3 +579,45 @@ def render_pa_device(parser):
                 )
             else:
                 st.info("No syslog senders configured.")
+
+
+def render_pa_device(parser):
+    tab = lazy_tabs(
+        [
+            "Setup",
+            "High Availability",
+            "Administrators",
+            "Auth Profiles",
+            "Certificates",
+            "Server Profiles",
+            "Log Settings",
+            "Session",
+            "User-ID",
+        ],
+        key="pa_dev_tab",
+    )
+    _render_pa_device_tab(parser, tab, include_local_users=True)
+
+
+def render_pa_users_auth(parser):
+    tab = lazy_tabs(
+        ["Auth Profiles", "Local Users & Groups", "User-ID"],
+        key="pa_users_auth_tab",
+    )
+    _render_pa_device_tab(parser, tab, include_local_users=False)
+
+
+def render_pa_system_logging(parser):
+    tab = lazy_tabs(
+        [
+            "Administrators",
+            "Setup",
+            "High Availability",
+            "Certificates",
+            "Server Profiles",
+            "Log Settings",
+            "Session",
+        ],
+        key="pa_sys_log_tab",
+    )
+    _render_pa_device_tab(parser, tab, include_local_users=False)

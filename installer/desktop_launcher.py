@@ -1,6 +1,7 @@
 """Portable local Streamlit launcher."""
 import os
 import sys
+import threading
 from pathlib import Path
 from multiprocessing import freeze_support
 
@@ -9,7 +10,11 @@ def main():
     from streamlit.web import cli
     if getattr(sys, "frozen", False) and os.environ.get("FW_DESKTOP_SMOKE") != "1":
         from desktop_updates import show_update
-        show_update(Path(sys._MEIPASS))
+        threading.Thread(
+            target=show_update,
+            args=(Path(sys._MEIPASS),),
+            daemon=True,
+        ).start()
     root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     sys.path.insert(0, str(root))
     sys.argv = ["streamlit", "run", str(root / "app.py"),

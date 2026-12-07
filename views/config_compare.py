@@ -2,11 +2,11 @@
 from collections import Counter
 from io import BytesIO
 import hashlib
-import html
 import pandas as pd
 import streamlit as st
 from parsers.config_compare import compare
-from views.raw_compare import render_raw
+from views.raw_compare import render_raw, page_state, page_controls
+from views.ui_theme import render_diff_table, render_diff_summary_cards
 
 COLORS = {"Added": "DCFCE7", "Removed": "FEE2E2", "Modified": "FEF3C7", "Unchanged": "F1F5F9"}
 INK = {"Added": "166534", "Removed": "991B1B", "Modified": "92400E", "Unchanged": "334155"}
@@ -86,11 +86,16 @@ def render_comparison(sanitize_upload):
         before = st.file_uploader("Old configuration", type=types, key="compare_before")
     with right:
         after = st.file_uploader("New configuration", type=types, key="compare_after")
-    if not before or not after:
+    ready = bool(before and after)
+    too_big = ready and (before.size > 50 * 1024**2 or after.size > 50 * 1024**2)
+    run_col, hint_col = st.columns([1.2, 3], vertical_alignment="center")
+    run = run_col.button("Compare configurations", key="compare_run", type="primary", icon=":material/compare_arrows:", disabled=not ready or too_big, width="stretch")
+    if not ready:
+        hint_col.caption("Upload both the old and new configuration to enable comparison.")
         for key in ("comparison_result", "comparison_excel", "raw_comparison_cache"):
             st.session_state.pop(key, None)
         return
-    if before.size > 50 * 1024**2 or after.size > 50 * 1024**2:
+    if too_big:
         st.error("Each configuration must be at most 50 MB.")
         return
     signature = (vendor, before.name, after.name, hashlib.sha256(before.getbuffer()).hexdigest(), hashlib.sha256(after.getbuffer()).hexdigest())
@@ -99,7 +104,9 @@ def render_comparison(sanitize_upload):
         for key in ("comparison_result", "comparison_excel", "raw_comparison_cache"):
             st.session_state.pop(key, None)
         saved = None
-    if st.button("Compare configurations", key="compare_run"):
+    if not saved and not run:
+        hint_col.caption("Files ready — click Compare to see the differences.")
+    if run:
         for key in ("comparison_result", "comparison_excel", "raw_comparison_cache"):
             st.session_state.pop(key, None)
         before.seek(0)
@@ -119,30 +126,30 @@ def render_comparison(sanitize_upload):
         return
     rows = saved[1]
     counts = Counter(r["Status"] for r in rows)
-    for col, status in zip(st.columns(4), COLORS):
-        col.metric(status, counts[status])
+    render_diff_summary_cards(counts)
     st.caption("Aligned parsed fields, not raw file lines. Explicit settings only; sensitive fields masked on a best-effort basis.")
-    mode = st.radio("Comparison view", ["Side-by-side text", "Structured fields"], horizontal=True)
+    # Single toolbar: view switch, status filter, search / diff-only toggle.
+    view_col, status_col, extra_col = st.columns([1.3, 2.4, 2], vertical_alignment="bottom")
+    mode = view_col.segmented_control("View", ["Side-by-side text", "Structured fields"], default="Structured fields", key="comparison_view") or "Structured fields"
     if mode == "Side-by-side text":
-        render_raw(st, before.getvalue().decode("utf-8-sig", errors="replace"), after.getvalue().decode("utf-8-sig", errors="replace"), before.name, after.name, signature=signature)
+        only = extra_col.toggle("Show differences only", value=True, key="raw_diff_only")
+        status_col.empty()
+        render_raw(st, before.getvalue().decode("utf-8-sig", errors="replace"), after.getvalue().decode("utf-8-sig", errors="replace"), before.name, after.name, signature=signature, only=only)
     else:
-        selected = st.multiselect("Show status", list(COLORS), default=["Added", "Removed", "Modified"])
-        query = st.text_input("Filter configuration path or field").casefold()
+        labels = {s: f"{s} ({counts[s]:,})" for s in COLORS}
+        selected = status_col.pills("Status", list(COLORS), selection_mode="multi", default=["Added", "Removed", "Modified"], format_func=labels.get, key="comparison_status") or []
+        query = extra_col.text_input("Filter", placeholder="🔍 Filter path or field…", key="comparison_query").casefold()
         filtered = [r for r in rows if r["Status"] in selected and query in (r["Path"] + " " + r["Field"]).casefold()]
-        st.caption(f"{len(filtered):,} matching fields. Enable Unchanged to browse both complete parsed configurations.")
+        if not selected:
+            st.info("Select at least one status to show fields.")
+        elif "Unchanged" not in selected:
+            st.caption(f"{len(filtered):,} matching fields. Select Unchanged to browse both complete parsed configurations.")
         page_size = 100
-        pages = max(1, (len(filtered) + page_size - 1) // page_size)
-        page = st.number_input("Page", min_value=1, max_value=pages, value=1, key="comparison_page_" + str(pages))
-        def cell(value, status, missing=False):
-            color = "F8FAFC" if missing else COLORS[status]
-            ink = "64748B" if missing else INK[status]
-            return f'<td style="background:#{color};color:#{ink};padding:9px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;font-family:monospace">{html.escape(value or "—")}</td>'
-        body = []
-        for r in filtered[(page-1)*page_size:page*page_size]:
-            status = r["Status"]
-            label = html.escape(r["Path"] + " / " + r["Field"])
-            body.append(f'<tr><td colspan="2" style="padding:7px;background:#24364b;color:white;overflow-wrap:anywhere">{html.escape(status)} · {label}</td></tr><tr>' + cell(r["Before"], status, status == "Added") + cell(r["After"], status, status == "Removed") + "</tr>")
-        st.markdown('<div style="overflow:auto"><table style="width:100%;table-layout:fixed;border-collapse:collapse"><thead><tr><th style="width:50%">Old configuration</th><th style="width:50%">New configuration</th></tr></thead><tbody>' + "".join(body) + "</tbody></table></div>", unsafe_allow_html=True)
+        page_key = "comparison_page_" + hashlib.md5(repr((sorted(selected), query, len(filtered))).encode()).hexdigest()[:10]
+        page, pages = page_state(st, len(filtered), page_size, page_key)
+        render_diff_table(filtered[(page-1)*page_size:page*page_size])
+        if pages > 1:
+            page_controls(st, len(filtered), page_size, page_key, page, pages, noun="fields")
     @st.fragment
     def export_panel():
         st.subheader("Export configuration report")

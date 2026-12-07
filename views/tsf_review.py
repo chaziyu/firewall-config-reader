@@ -6,7 +6,13 @@ from collections import Counter
 from datetime import datetime
 import streamlit as st
 from tsf.smart_search import search
-from tsf.health import analyze
+from views.ui_theme import (
+    lazy_tabs,
+    render_bar_chart,
+    render_dataframe,
+    render_section_heading,
+)
+
 
 def event(row):
     text = row["Text"]
@@ -29,71 +35,117 @@ def csv_bytes(rows):
             writer.writerow({k: "'" + v if isinstance(v,str) and v.lstrip().startswith(("=","+","-","@")) else v for k,v in row.items()})
     return out.getvalue().encode("utf-8")
 
-def render(state, mode):
+def render(state, mode: str | None = None):
     root = str(state.session_root)
     if st.session_state.get("review_root") != root:
-        for k in ("review_events","review_health"):
-            st.session_state.pop(k,None)
+        for k in ("review_events", "review_health"):
+            st.session_state.pop(k, None)
         st.session_state["review_root"] = root
-    st.header(mode)
-    if mode == "Log Analyzer":
-        path = st.text_input("File path contains", "show_log_system")
-        query = st.text_input("Keywords (comma separated)", "critical,error,warning,failed")
-        if st.button("Analyze logs"):
-            rows, stats = search(state, query, path_filter=path, context=5)
-            st.session_state["review_events"] = ([event(r) for r in rows],stats)
+
+    if mode == "TAC Evidence":
+        st.session_state.setdefault("tsf_review_tab", "TAC Evidence Bundle")
+
+    render_section_heading(
+        "Evidence & TAC Bundle",
+        "Search log events and assemble a shareable TAC evidence summary.",
+    )
+    tab = lazy_tabs(["Event Search", "TAC Evidence Bundle"], key="tsf_review_tab")
+
+    if tab == "Event Search":
+        with st.form("tsf_review_search_form", border=False):
+            c1, c2 = st.columns([2, 3])
+            path = c1.text_input("File path contains", "show_log_system")
+            query = c2.text_input("Keywords (comma separated)", "critical,error,warning,failed")
+            submitted = st.form_submit_button("Search events", type="primary")
+        if submitted:
+            with st.spinner("Scanning matching logs..."):
+                rows, stats = search(state, query, path_filter=path, context=5)
+                st.session_state["review_events"] = ([event(r) for r in rows], stats)
+
         saved = st.session_state.get("review_events")
-        if not saved: return
+        if not saved:
+            st.info("Run an event search above to inspect log timeline trends or build a TAC bundle.")
+            return
         rows, stats = saved
-        st.caption("Keyword-selected sample only; level hints are text matches, not verified vendor severity. Timestamps have no inferred timezone.")
-        if stats.get("limited"): st.warning("Scan or result limit reached; results are partial.")
-        st.caption(f"{stats.get('files',0)} files scanned; {stats.get('skipped',0)} skipped.")
+        st.caption(
+            "Keyword-selected sample only; level hints are text matches, not verified vendor severity. Timestamps have no inferred timezone."
+        )
+        if stats.get("limited"):
+            st.warning("Scan or result limit reached; results are partial.")
+        st.caption(f"{stats.get('files', 0)} files scanned; {stats.get('skipped', 0)} skipped.")
         levels = sorted({r["Level hint"] for r in rows})
-        selected = st.multiselect("Level hints",levels,default=levels)
-        start = st.text_input("From timestamp (YYYY-MM-DD HH:MM:SS, optional)")
-        end = st.text_input("To timestamp (optional)")
-        filtered = [r for r in rows if r["Level hint"] in selected and (not start or r["Timestamp"] >= start) and (not end or (r["Timestamp"] and r["Timestamp"] <= end))]
-        st.metric("Returned events",len(filtered))
+        f1, f2, f3 = st.columns([2, 2, 2])
+        selected = f1.multiselect("Level hints", levels, default=levels)
+        start = f2.text_input("From timestamp (YYYY-MM-DD HH:MM:SS, optional)")
+        end = f3.text_input("To timestamp (optional)")
+        filtered = [
+            r
+            for r in rows
+            if r["Level hint"] in selected
+            and (not start or r["Timestamp"] >= start)
+            and (not end or (r["Timestamp"] and r["Timestamp"] <= end))
+        ]
+        st.metric("Returned events", len(filtered))
         counts = Counter(r["Timestamp"][:13] for r in filtered if r["Timestamp"])
         if counts:
-            st.bar_chart({"Hour":sorted(counts),"Events":[counts[k] for k in sorted(counts)]},x="Hour",y="Events")
-        st.dataframe(sorted(filtered,key=lambda r:(not bool(r["Timestamp"]),r["Timestamp"]))[:1000],hide_index=True)
-        st.download_button("Export events",csv_bytes(filtered),"events.csv","text/csv",on_click="ignore")
-    elif mode == "Health Report":
-        if st.button("Prepare report"):
-            st.session_state["review_health"] = analyze(state)
-        saved = st.session_state.get("review_health")
-        if not saved: return
-        rows, scanned, skipped = saved
-        st.metric("Files inspected",scanned)
-        st.metric("Review findings",sum(r["Status"].startswith(("Warning","Critical")) for r in rows))
-        st.caption(f"{skipped} candidates skipped. Offline snapshot; unknown is not healthy.")
-        st.dataframe(rows,hide_index=True)
-        from views.health_exports import excel_report, word_report, pdf_report
-        customer = st.text_input("Customer / site (optional)")
-        fmt = st.selectbox("Report format", ["Excel", "Word", "PDF"])
-        if st.button("Generate formatted report"):
-            fn, ext, mime = {
-                "Excel": (excel_report, "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-                "Word": (word_report, "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-                "PDF": (pdf_report, "pdf", "application/pdf"),
-            }[fmt]
-            try:
-                data = fn(rows, scanned, skipped, customer)
-                st.download_button("Download formatted report", data, "health_report."+ext, mime, on_click="ignore")
-            except Exception as exc:
-                st.error("Report generation failed: "+type(exc).__name__)
-        st.download_button("Download health report CSV",csv_bytes(rows),"health_report.csv","text/csv",on_click="ignore")
+            render_bar_chart(
+                {"Hour": sorted(counts), "Events": [counts[k] for k in sorted(counts)]},
+                x="Hour",
+                y="Events",
+                zoom_key="tsf_review_zoom",
+            )
+        ordered = sorted(filtered, key=lambda r: (not bool(r["Timestamp"]), r["Timestamp"]))[:1000]
+        render_dataframe(ordered)
+
+        jumpable = [r for r in ordered if r.get("File") in state.file_index]
+        if jumpable:
+            jc1, jc2 = st.columns([4, 1], vertical_alignment="bottom")
+            with jc1:
+                j_idx = st.selectbox(
+                    "Open event in File Explorer",
+                    range(len(jumpable)),
+                    format_func=lambda i: (
+                        f"{jumpable[i]['File']}:{jumpable[i]['Line']} — {jumpable[i]['Text'][:90]}"
+                    ),
+                    key="tsf_review_jump_idx",
+                )
+            with jc2:
+                if st.button("Open in Explorer", key="tsf_review_jump_btn", width="stretch"):
+                    from views.tsf_explorer import open_in_explorer
+                    target = jumpable[j_idx]
+                    open_in_explorer(state, target["File"], int(target.get("Line") or 0))
+
+        st.download_button(
+            "Export events",
+            csv_bytes(filtered),
+            "events.csv",
+            "text/csv",
+            on_click="ignore",
+        )
     else:
         saved = st.session_state.get("review_events")
         if not saved:
-            st.info("Run Log Analyzer first.")
+            st.info("Run Event Search in the first tab to collect candidate events.")
             return
-        rows,_ = saved
-        ids = st.multiselect("Select evidence",list(range(len(rows))),format_func=lambda i:f'{rows[i]["File"]}:{rows[i]["Line"]} {rows[i]["Text"][:100]}')
+        rows, _ = saved
+        ids = st.multiselect(
+            "Select evidence",
+            list(range(len(rows))),
+            format_func=lambda i: f'{rows[i]["File"]}:{rows[i]["Line"]} {rows[i]["Text"][:100]}',
+        )
         summary = st.text_area("Incident summary (your assessment)")
-        st.warning("Review and manually redact confidential information before sharing. No automatic redaction guarantee.")
+        st.warning(
+            "Review and manually redact confidential information before sharing. No automatic redaction guarantee."
+        )
         chosen = [rows[i] for i in ids]
-        report = summary + "\n\n" + "\n\n".join(f'{r["File"]}:{r["Line"]}\n{r["Context"] or r["Text"]}' for r in chosen)
-        st.text_area("Evidence preview",report,height=250,disabled=True)
-        st.download_button("Download evidence text",report,"tac_evidence.txt","text/plain",on_click="ignore")
+        report = summary + "\n\n" + "\n\n".join(
+            f'{r["File"]}:{r["Line"]}\n{r["Context"] or r["Text"]}' for r in chosen
+        )
+        st.text_area("Evidence preview", report, height=250, disabled=True)
+        st.download_button(
+            "Download evidence text",
+            report,
+            "tac_evidence.txt",
+            "text/plain",
+            on_click="ignore",
+        )

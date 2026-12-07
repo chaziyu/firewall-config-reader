@@ -1,0 +1,4 @@
+#define IDI_APPICON 1
+
+IDI_APPICON ICON "..\\..\\assets\\app_icon.ico"
+1 24 "launcher.manifest"

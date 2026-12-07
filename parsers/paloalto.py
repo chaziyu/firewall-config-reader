@@ -44,9 +44,9 @@ class PaloAltoParser:
     def __init__(self, content):
         if isinstance(content, ET.Element):
             self.root = content
-            self.content = ET.tostring(content, encoding="unicode")
+            self._content: str | None = None
         else:
-            self.content = content
+            self._content = content
             try:
                 self.root = ET.fromstring(content)
             except ET.ParseError:
@@ -63,15 +63,26 @@ class PaloAltoParser:
             if self.vsys is not None:
                 self.rb = self.vsys.find("rulebase")
 
+    @property
+    def content(self) -> str:
+        if self._content is None:
+            self._content = (
+                ET.tostring(self.root, encoding="unicode") if self.root is not None else ""
+            )
+        return self._content
+
     def get_hostname(self) -> str:
         sys_el = self.dev.find("deviceconfig/system") if self.dev is not None else None
         return _txt(sys_el, "hostname", "Unknown")
 
     def get_system_info(self) -> dict:
         sys_el = self.dev.find("deviceconfig/system") if self.dev is not None else None
-        version = ""
+        detail_version = ""
+        schema_version = ""
         if self.root is not None:
-            version = self.root.get("detail-version") or self.root.get("version") or ""
+            detail_version = (self.root.get("detail-version") or "").strip()
+            schema_version = (self.root.get("version") or "").strip()
+        version = detail_version or schema_version
 
         def g(tag, default="-"):
             return _txt(sys_el, tag, default)
@@ -107,6 +118,9 @@ class PaloAltoParser:
             "ipv6_link_local": g("ipv6-link-local-address", "Unknown"),
             "ipv6_gateway": g("ipv6-default-gateway", ""),
             "software_version": version,
+            "detail_version": detail_version,
+            "schema_version": schema_version,
+            "version_is_exact": bool(detail_version),
             "timezone": g("timezone", "-"),
             "adv_routing": adv_routing,
             "dup_ip": dup_ip,

@@ -149,15 +149,30 @@ class PaloDeviceParser(PaloAltoParser):
             "disable_ssh":    _s("disable-ssh"),
         }
 
+    def get_mgmt_permitted_ips(self) -> list[str]:
+        """Return explicit MGT interface permitted-ip entries (empty list means unrestricted/any)."""
+        s = self._sys()
+        if s is None:
+            return []
+        out: list[str] = []
+        for entry in s.findall("permitted-ip/entry"):
+            val = (entry.get("name") or entry.text or "").strip()
+            if val:
+                out.append(val)
+        return out
+
     def get_mgmt_interface(self) -> dict:
         s = self._sys()
         if s is None:
             return {}
+        permitted = self.get_mgmt_permitted_ips()
         return {
             "IP Address":      s.findtext("ip-address", "-"),
             "Netmask":         s.findtext("netmask", "-"),
+            "IPv6 Address":    s.findtext("ipv6-address", "-"),
             "Default Gateway": s.findtext("route/entry/nexthop/ip-address", "-") if s.find("route") else "-",
             "Speed":           s.findtext("speed-duplex", "-"),
+            "Permitted IPs":   ", ".join(permitted) if permitted else "any",
         }
 
     # ── HIGH AVAILABILITY ────────────────────────────────────────

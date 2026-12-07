@@ -83,11 +83,16 @@ class PaloNetworkParser(PaloAltoParser):
                 ips = [
                     x.get("name", "") for x in (l3.findall("ip/entry") if l3 else [])
                 ]
+                mgmt_prof = (
+                    (l3.findtext("interface-management-profile") if l3 is not None else None)
+                    or e.findtext("interface-management-profile")
+                    or "-"
+                )
                 rows.append(
                     {
                         "Interface": name,
                         "Type": itype,
-                        "Mgmt Profile": e.findtext("interface-management-profile", "-"),
+                        "Mgmt Profile": mgmt_prof,
                         "IP Address": ", ".join(ips) if ips else "none",
                         "Virtual Router": vr_map.get(name, "none"),
                         "Tag": e.findtext("tag", "-"),
@@ -842,7 +847,11 @@ class PaloNetworkParser(PaloAltoParser):
 
         rows = []
         for e in el.findall("entry"):
-            permitted = [m.text for m in e.findall("permitted-ip/entry")]
+            permitted = [
+                (m.get("name") or m.text or "").strip()
+                for m in e.findall("permitted-ip/entry")
+                if (m.get("name") or m.text or "").strip()
+            ]
             rows.append(
                 {
                     "Name": e.get("name", "-"),
@@ -855,11 +864,91 @@ class PaloNetworkParser(PaloAltoParser):
                     "Response Page": _chk(e, "response-pages"),
                     "User-ID": _chk(e, "userid-service"),
                     "Permitted IPs": (
-                        ", ".join([p for p in permitted if p]) if permitted else "any"
+                        ", ".join(permitted) if permitted else "any"
                     ),
                 }
             )
         return rows
+
+    def get_interface_exposure_candidates(self) -> list[dict]:
+        """Return L3 dataplane interfaces with link state, management profile, and IPv4/IPv6 addresses."""
+        net = self._net()
+        if net is None:
+            return []
+
+        def _extract_ips(container, tag: str) -> list[str]:
+            if container is None:
+                return []
+            return [
+                x.get("name", "").strip()
+                for x in container.findall(f"{tag}/entry")
+                if x.get("name", "").strip()
+            ]
+
+        candidates: list[dict] = []
+
+        for family in ("ethernet", "aggregate-ethernet"):
+            fam_el = net.find(f"interface/{family}")
+            if fam_el is None:
+                continue
+            for parent_el in fam_el.findall("entry"):
+                pname = (parent_el.get("name") or "").strip()
+                parent_state = (parent_el.findtext("link-state") or "").strip().lower()
+                l3 = parent_el.find("layer3")
+                if l3 is not None:
+                    prof = (
+                        l3.findtext("interface-management-profile")
+                        or parent_el.findtext("interface-management-profile")
+                        or ""
+                    ).strip()
+                    candidates.append(
+                        {
+                            "interface": pname,
+                            "kind": family,
+                            "link_state": parent_state,
+                            "parent_link_state": "",
+                            "management_profile": prof,
+                            "ipv4_addresses": _extract_ips(l3, "ip"),
+                            "ipv6_addresses": _extract_ips(l3, "ipv6"),
+                        }
+                    )
+                    for unit_el in l3.findall("units/entry"):
+                        uname = (unit_el.get("name") or "").strip()
+                        u_prof = (unit_el.findtext("interface-management-profile") or "").strip()
+                        u_state = (unit_el.findtext("link-state") or "").strip().lower()
+                        candidates.append(
+                            {
+                                "interface": uname,
+                                "kind": "sub-interface",
+                                "link_state": u_state,
+                                "parent_link_state": parent_state,
+                                "management_profile": u_prof,
+                                "ipv4_addresses": _extract_ips(unit_el, "ip"),
+                                "ipv6_addresses": _extract_ips(unit_el, "ipv6"),
+                            }
+                        )
+
+        for family in ("vlan", "loopback", "tunnel"):
+            units_el = net.find(f"interface/{family}/units")
+            if units_el is None:
+                continue
+            for unit_el in units_el.findall("entry"):
+                uname = (unit_el.get("name") or "").strip()
+                u_prof = (unit_el.findtext("interface-management-profile") or "").strip()
+                u_state = (unit_el.findtext("link-state") or "").strip().lower()
+                candidates.append(
+                    {
+                        "interface": uname,
+                        "kind": family,
+                        "link_state": u_state,
+                        "parent_link_state": "",
+                        "management_profile": u_prof,
+                        "ipv4_addresses": _extract_ips(unit_el, "ip"),
+                        "ipv6_addresses": _extract_ips(unit_el, "ipv6"),
+                    }
+                )
+
+        return candidates
 
     # ── SDWAN INTERFACE PROFILES ────────────────────────────────
     def get_sdwan_interface_profiles(self) -> list:

@@ -38,8 +38,27 @@ def aligned_lines(old, new):
             for y in range(j,l):
                 yield row(None,y,"Added")
 
-def render_raw(st, old, new, old_name, new_name, signature=None):
-    import streamlit.components.v1 as components
+def page_state(st, total, size, key):
+    """Return (page, pages) for a session-backed pager, clamped to range."""
+    pages = max(1, (total + size - 1) // size)
+    page = min(max(1, int(st.session_state.get(key, 1))), pages)
+    st.session_state[key] = page
+    return page, pages
+
+def page_controls(st, total, size, key, page, pages, noun="rows"):
+    """Render Previous / range summary / Next controls."""
+    def go(target):
+        st.session_state[key] = target
+    prev_col, info_col, next_col = st.columns([1, 4, 1], vertical_alignment="center")
+    prev_col.button("‹ Previous", key=key + "_prev", disabled=page <= 1, on_click=go, args=(page - 1,), width="stretch")
+    start = (page - 1) * size + 1 if total else 0
+    end = min(page * size, total)
+    from views.ui_theme import render_centered_caption
+    with info_col:
+        render_centered_caption(f"Showing {start:,}–{end:,} of {total:,} {noun} · Page {page} of {pages}")
+    next_col.button("Next ›", key=key + "_next", disabled=page >= pages, on_click=go, args=(page + 1,), width="stretch")
+
+def render_raw(st, old, new, old_name, new_name, signature=None, only=None):
     try:
         cached = st.session_state.get("raw_comparison_cache")
         if signature is not None and cached and cached[0] == signature:
@@ -51,26 +70,21 @@ def render_raw(st, old, new, old_name, new_name, signature=None):
     except ValueError as exc:
         st.warning(str(exc))
         return
-    only = st.checkbox("Show differences only", value=False)
+    if only is None:
+        only = st.checkbox("Show differences only", value=False)
     if only:
         rows = [r for r in rows if r[4] != "Unchanged"]
     st.caption("Raw text view includes comments, formatting and potentially sensitive values. Use only in an authorized session.")
     size = 1000
-    pages = max(1,(len(rows)+size-1)//size)
-    page = st.number_input("Text page",1,pages,1,key="raw_page_"+str(pages))
+    page_key = f"raw_page_{bool(only)}_{len(rows)}"
+    page, pages = page_state(st, len(rows), size, page_key)
     def cell(n, value, status):
         cls = "missing" if n is None else status.lower()
         return '<div class="line '+cls+'"><span class="num">'+(str(n) if n is not None else '')+'</span><span class="code">'+html.escape(value)+'</span></div>'
     body = "".join('<div class="pair">'+cell(i,a,s)+cell(j,b,s)+'</div>' for i,a,j,b,s in rows[(page-1)*size:page*size])
-    components.html("""<style>
-    *{box-sizing:border-box}body{margin:0;background:#fff;color:#17202a;font:13px Consolas,monospace}
-    .scroll{height:720px;overflow:auto;border:1px solid #aab4c0}
-    .pair,.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-    .head{position:sticky;top:0;z-index:1;background:#e7edf4;font-weight:bold}
-    .head div{padding:10px;overflow-wrap:anywhere;border-right:1px solid #aab4c0}
-    .line{display:flex;min-height:21px;border-right:1px solid #aab4c0;line-height:1.5}
-    .num{flex:0 0 52px;text-align:right;padding:0 8px;color:#64748b;background:#edf1f5;user-select:none}
-    .code{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;padding:0 6px}
-    .added{background:#dcfce7;color:#166534}.removed{background:#fee2e2;color:#991b1b}
-    .modified{background:#fef3c7;color:#92400e}.missing{background:#e5e7eb}
-    </style><div class="scroll"><div class="head"><div>OLD · """+html.escape(old_name)+"</div><div>NEW · "+html.escape(new_name)+"</div></div>"+body+"</div>",height=725,scrolling=False)
+    from views.ui_theme import build_raw_compare_iframe_css, get_theme_mode
+
+    iframe_css = build_raw_compare_iframe_css(get_theme_mode())
+    st.iframe(iframe_css + '<div class="scroll"><div class="head"><div>OLD · '+html.escape(old_name)+"</div><div>NEW · "+html.escape(new_name)+"</div></div>"+body+"</div>",height=725)
+    if pages > 1:
+        page_controls(st, len(rows), size, page_key, page, pages, noun="lines")

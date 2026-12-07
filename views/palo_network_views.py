@@ -4,6 +4,15 @@ import streamlit as st
 import pandas as pd
 from parsers.palo_network import PaloNetworkParser
 from views.table_utils import st_table
+from views.ui_theme import (
+    get_interface_category_colors,
+    get_palette,
+    get_theme_mode,
+    lazy_tabs,
+    render_color_legend,
+    render_section_heading,
+    render_spacer,
+)
 
 
 def _show(
@@ -26,46 +35,44 @@ def _show(
     )
 
 
-def render_pa_network(parser: PaloNetworkParser):
-    st.markdown("### 🌐 Network")
-
-    tabs = st.tabs(
-        [
-            "Interfaces",
-            "Zones",
-            "VLANs",
-            "Virtual Wires",
-            "Virtual Router",
-            "IPSec & GRE Tunnels",
-            "DHCP",
-            "DNS Proxy",
-            "GlobalProtect",
-            "QoS",
-            "Network Profiles",
-            "SD-WAN Profiles",
-        ]
-    )
+def _render_pa_net_tab(parser: PaloNetworkParser, tab: str) -> None:
+    pal = get_palette()
+    is_dark = get_theme_mode() == "dark"
 
     # ── Interfaces ────────────────────────────────────────────
-    with tabs[0]:
-        st.markdown("#### 🔌 Interfaces")
-        intf_tabs = st.tabs(
-            ["Ethernet / Aggregate", "VLAN", "Loopback", "Tunnel", "SD-WAN"]
-        )
+    if tab == "Interfaces":
+        tab_col, legend_col = st.columns([3, 2], vertical_alignment="center")
+        with tab_col:
+            intf_tab = lazy_tabs(
+                ["Ethernet / Aggregate", "VLAN", "Loopback", "Tunnel", "SD-WAN"],
+                key="pa_net_intf_sub",
+            )
 
-        with intf_tabs[0]:
+        if intf_tab == "Ethernet / Aggregate":
+            cat_colors = get_interface_category_colors()
+            eth_colors = {
+                "HA": cat_colors["ha"],
+                "Aggregate (Parent)": cat_colors["aggregate"],
+                "Sub-Interface": cat_colors["subinterface"],
+                "Virtual Wire": cat_colors["zone"],
+            }
+            with legend_col:
+                render_color_legend(list(eth_colors.items()), align="flex-end")
+
             rows = parser.get_ethernet_interfaces()
 
             def _hl_eth(row):
                 t = str(row.get("Type", ""))
-                if t == "HA":
-                    return ["background-color:#fef3e2"] * len(row)
-                if "Aggregate (Parent)" in t:
-                    return ["background-color:#eaf4fb"] * len(row)
-                if "Sub-Interface" in t:
-                    return ["background-color:#f8f9fa"] * len(row)
-                if t == "Virtual Wire":
-                    return ["background-color:#f3e5f5"] * len(row)
+                matched = (
+                    "HA" if t == "HA"
+                    else "Aggregate (Parent)" if "Aggregate (Parent)" in t
+                    else "Sub-Interface" if "Sub-Interface" in t
+                    else "Virtual Wire" if t == "Virtual Wire"
+                    else None
+                )
+                if matched:
+                    bg, fg = eth_colors[matched]
+                    return [f"background-color:{bg};color:{fg}"] * len(row)
                 return [""] * len(row)
 
             _show(
@@ -76,7 +83,7 @@ def render_pa_network(parser: PaloNetworkParser):
                 export_filename="pa_ethernet_interfaces.csv",
             )
 
-        with intf_tabs[1]:
+        elif intf_tab == "VLAN":
             _show(
                 parser.get_vlan_interfaces(),
                 key="pa_vlan_ifaces",
@@ -84,7 +91,7 @@ def render_pa_network(parser: PaloNetworkParser):
                 export_filename="pa_vlan_interfaces.csv",
             )
 
-        with intf_tabs[2]:
+        elif intf_tab == "Loopback":
             _show(
                 parser.get_loopback_interfaces(),
                 key="pa_lo_ifaces",
@@ -92,7 +99,7 @@ def render_pa_network(parser: PaloNetworkParser):
                 export_filename="pa_loopback_interfaces.csv",
             )
 
-        with intf_tabs[3]:
+        elif intf_tab == "Tunnel":
             _show(
                 parser.get_tunnel_interfaces(),
                 key="pa_tun_ifaces",
@@ -100,7 +107,7 @@ def render_pa_network(parser: PaloNetworkParser):
                 export_filename="pa_tunnel_interfaces.csv",
             )
 
-        with intf_tabs[4]:
+        elif intf_tab == "SD-WAN":
             _show(
                 parser.get_sdwan_interfaces(),
                 key="pa_sdwan_ifaces",
@@ -109,8 +116,7 @@ def render_pa_network(parser: PaloNetworkParser):
             )
 
     # ── Zones ─────────────────────────────────────────────────
-    with tabs[1]:
-        st.markdown("#### 🗺️ Zones")
+    elif tab == "Zones":
         rows = parser.get_zones()
         _show(
             rows,
@@ -121,8 +127,7 @@ def render_pa_network(parser: PaloNetworkParser):
         )
 
     # ── VLANs ─────────────────────────────────────────────────
-    with tabs[2]:
-        st.markdown("#### 🔗 VLANs")
+    elif tab == "VLANs":
         _show(
             parser.get_vlans(),
             key="pa_vlans",
@@ -131,8 +136,7 @@ def render_pa_network(parser: PaloNetworkParser):
         )
 
     # ── Virtual Wires ─────────────────────────────────────────
-    with tabs[3]:
-        st.markdown("#### ↔️ Virtual Wires")
+    elif tab == "Virtual Wires":
         _show(
             parser.get_virtual_wires(),
             key="pa_vwires",
@@ -141,8 +145,7 @@ def render_pa_network(parser: PaloNetworkParser):
         )
 
     # ── Virtual Router ────────────────────────────────────────
-    with tabs[4]:
-        st.markdown("#### 🔀 Virtual Router")
+    elif tab == "Virtual Router":
         vrs = parser.get_virtual_routers()
         if not vrs:
             st.info("No virtual routers.")
@@ -159,8 +162,11 @@ def render_pa_network(parser: PaloNetworkParser):
             for vr_row in vrs:
                 detail = parser.get_vr_detail(vr_row["_vr_el"])
                 with st.expander(f"📋 {detail['name']} — Details"):
-                    vr_sub = st.tabs(["General / ECMP", "Static Routes", "BGP"])
-                    with vr_sub[0]:
+                    vr_sub = lazy_tabs(
+                        ["General / ECMP", "Static Routes", "BGP"],
+                        key=f"pa_vr_{detail['name']}_sub",
+                    )
+                    if vr_sub == "General / ECMP":
                         st.markdown(
                             f"**Interfaces ({len(detail['interfaces'])}):** {', '.join(detail['interfaces'])}"
                         )
@@ -189,25 +195,25 @@ def render_pa_network(parser: PaloNetworkParser):
                                 "Symmetric Return", ecmp.get("symmetric_return", "-")
                             )
                             c3.metric("Strict Source", ecmp.get("strict_source", "-"))
-                    with vr_sub[1]:
+                    elif vr_sub == "Static Routes":
                         sr = detail.get("static_v4", [])
+                        sr_mon_bg = "#193524" if is_dark else "#e8f8f0"
 
                         def _hl_sr(row):
-                            return (
-                                ["background-color:#e8f8f0"] * len(row)
-                                if row.get("Path Mon") == "yes"
-                                else [""] * len(row)
-                            )
+                            if row.get("Path Mon") == "yes":
+                                return [f"background-color:{sr_mon_bg};color:{pal['text']}"] * len(row)
+                            return [""] * len(row)
 
+                        mon_count = sum(1 for r in sr if r.get("Path Mon") == "yes")
                         _show(
                             sr,
                             key=f"pa_vr_{detail['name']}_routes",
                             style_fn=_hl_sr,
                             empty="No static routes.",
                             export_filename=f"pa_vr_{detail['name']}_static_routes.csv",
-                            caption=f"{len(sr)} IPv4 routes",
+                            caption=f"{len(sr)} IPv4 routes · Highlighted = Path Monitored ({mon_count})",
                         )
-                    with vr_sub[2]:
+                    elif vr_sub == "BGP":
                         bgp = detail.get("bgp", {})
                         if bgp:
                             c1, c2, c3 = st.columns(3)
@@ -218,17 +224,16 @@ def render_pa_network(parser: PaloNetworkParser):
                             st.info("BGP not configured.")
 
     # ── IPSec & GRE Tunnels ───────────────────────────────────
-    with tabs[5]:
-        st.markdown("#### 🔐 IPSec & GRE Tunnels")
-        ipsec_tabs = st.tabs(["IPSec Tunnels", "GRE Tunnels"])
-        with ipsec_tabs[0]:
+    elif tab == "IPSec & GRE Tunnels":
+        ipsec_tab = lazy_tabs(["IPSec Tunnels", "GRE Tunnels"], key="pa_net_ipsec_sub")
+        if ipsec_tab == "IPSec Tunnels":
             _show(
                 parser.get_ipsec_tunnels(),
                 key="pa_ipsec",
                 empty="No IPSec tunnels.",
                 export_filename="pa_ipsec_tunnels.csv",
             )
-        with ipsec_tabs[1]:
+        elif ipsec_tab == "GRE Tunnels":
             _show(
                 parser.get_gre_tunnels(),
                 key="pa_gre",
@@ -237,17 +242,16 @@ def render_pa_network(parser: PaloNetworkParser):
             )
 
     # ── DHCP ──────────────────────────────────────────────────
-    with tabs[6]:
-        st.markdown("#### 🌐 DHCP")
-        dhcp_tabs = st.tabs(["DHCP Servers", "DHCP Relay"])
-        with dhcp_tabs[0]:
+    elif tab == "DHCP":
+        dhcp_tab = lazy_tabs(["DHCP Servers", "DHCP Relay"], key="pa_net_dhcp_sub")
+        if dhcp_tab == "DHCP Servers":
             _show(
                 parser.get_dhcp_servers(),
                 key="pa_dhcp_srv",
                 empty="No DHCP servers.",
                 export_filename="pa_dhcp_servers.csv",
             )
-        with dhcp_tabs[1]:
+        elif dhcp_tab == "DHCP Relay":
             _show(
                 parser.get_dhcp_relays(),
                 key="pa_dhcp_relay",
@@ -256,8 +260,7 @@ def render_pa_network(parser: PaloNetworkParser):
             )
 
     # ── DNS Proxy ─────────────────────────────────────────────
-    with tabs[7]:
-        st.markdown("#### 🔍 DNS Proxy")
+    elif tab == "DNS Proxy":
         _show(
             parser.get_dns_proxies(),
             key="pa_dns_proxy",
@@ -266,40 +269,40 @@ def render_pa_network(parser: PaloNetworkParser):
         )
 
     # ── GlobalProtect ─────────────────────────────────────────
-    with tabs[8]:
-        st.markdown("#### 🔒 GlobalProtect")
-        gp_tabs = st.tabs(
-            ["Portals", "Gateways", "MDM", "Clientless Apps", "Clientless Groups"]
+    elif tab == "GlobalProtect":
+        gp_tab = lazy_tabs(
+            ["Portals", "Gateways", "MDM", "Clientless Apps", "Clientless Groups"],
+            key="pa_net_gp_sub",
         )
-        with gp_tabs[0]:
+        if gp_tab == "Portals":
             _show(
                 parser.get_gp_portals(),
                 key="pa_gp_portals",
                 empty="No GP portals.",
                 export_filename="pa_gp_portals.csv",
             )
-        with gp_tabs[1]:
+        elif gp_tab == "Gateways":
             _show(
                 parser.get_gp_gateways(),
                 key="pa_gp_gw",
                 empty="No GP gateways.",
                 export_filename="pa_gp_gateways.csv",
             )
-        with gp_tabs[2]:
+        elif gp_tab == "MDM":
             _show(
                 parser.get_gp_mdm(),
                 key="pa_gp_mdm",
                 empty="No MDM configured.",
                 export_filename="pa_gp_mdm.csv",
             )
-        with gp_tabs[3]:
+        elif gp_tab == "Clientless Apps":
             _show(
                 parser.get_gp_clientless_apps(),
                 key="pa_gp_apps",
                 empty="No clientless apps.",
                 export_filename="pa_gp_clientless_apps.csv",
             )
-        with gp_tabs[4]:
+        elif gp_tab == "Clientless Groups":
             _show(
                 parser.get_gp_clientless_groups(),
                 key="pa_gp_grps",
@@ -308,32 +311,39 @@ def render_pa_network(parser: PaloNetworkParser):
             )
 
     # ── QoS ───────────────────────────────────────────────────
-    with tabs[9]:
-        st.markdown("#### 📶 QoS")
-        qos_tabs = st.tabs(["QoS Interfaces", "QoS Profiles"])
-        with qos_tabs[0]:
+    elif tab == "QoS":
+        qos_tab = lazy_tabs(["QoS Interfaces", "QoS Profiles"], key="pa_net_qos_sub")
+        if qos_tab == "QoS Interfaces":
             _show(
                 parser.get_qos_interfaces(),
                 key="pa_qos_intf",
                 empty="No QoS interfaces.",
                 export_filename="pa_qos_interfaces.csv",
             )
-        with qos_tabs[1]:
+        elif qos_tab == "QoS Profiles":
             profiles = parser.get_qos_profiles()
             if not profiles:
                 st.info("No QoS profiles.")
             else:
+                qos_colors = {
+                    "Real-Time": pal["row_disabled_bg"],
+                    "High": "#3d2f18" if is_dark else "#fef3e2",
+                    "Medium": "#193524" if is_dark else "#e8f8f0",
+                }
+                render_color_legend(list(qos_colors.items()), align="flex-start")
+                render_spacer("sm")
+
                 for prof in profiles:
                     with st.expander(f"**{prof['name']}**"):
 
                         def _hl_qos(row):
                             pri = str(row.get("Priority", "")).lower()
                             if pri == "real-time":
-                                return ["background-color:#fde8e8"] * len(row)
+                                return [f"background-color:{qos_colors['Real-Time']};color:{pal['text']}"] * len(row)
                             if pri == "high":
-                                return ["background-color:#fef3e2"] * len(row)
+                                return [f"background-color:{qos_colors['High']};color:{pal['text']}"] * len(row)
                             if pri == "medium":
-                                return ["background-color:#e8f8f0"] * len(row)
+                                return [f"background-color:{qos_colors['Medium']};color:{pal['text']}"] * len(row)
                             return [""] * len(row)
 
                         if prof["classes"]:
@@ -348,97 +358,156 @@ def render_pa_network(parser: PaloNetworkParser):
                 st.caption(f"Total: {len(profiles)} profiles")
 
     # ── Network Profiles ──────────────────────────────────────
-    with tabs[10]:
-        st.markdown("#### ⚙️ Network Profiles")
-        np_tabs = st.tabs(
-            [
-                "GP-IPSec Crypto",
-                "IKE Gateways",
-                "IKE Crypto",
-                "IPSec Crypto",
-                "Monitor",
-                "Interface Mgmt",
-                "Zone Protection",
-                "LLDP Profiles",
-                "BFD Profiles",
-            ]
-        )
-        for subtab, meth, key, fname, empty in [
-            (
-                np_tabs[0],
+    elif tab == "Network Profiles":
+        np_specs = {
+            "GP-IPSec Crypto": (
                 "get_gp_ipsec_crypto",
                 "pa_gp_ipsec_c",
                 "pa_gp_ipsec_crypto.csv",
                 "No GP IPSec crypto profiles.",
             ),
-            (
-                np_tabs[1],
+            "IKE Gateways": (
                 "get_ike_gateways",
                 "pa_ike_gw",
                 "pa_ike_gateways.csv",
                 "No IKE gateways.",
             ),
-            (
-                np_tabs[2],
+            "IKE Crypto": (
                 "get_ike_crypto_profiles",
                 "pa_ike_c",
                 "pa_ike_crypto.csv",
                 "No IKE crypto profiles.",
             ),
-            (
-                np_tabs[3],
+            "IPSec Crypto": (
                 "get_ipsec_crypto_profiles",
                 "pa_ipsec_c",
                 "pa_ipsec_crypto.csv",
                 "No IPSec crypto profiles.",
             ),
-            (
-                np_tabs[4],
+            "Monitor": (
                 "get_monitor_profiles",
                 "pa_mon_p",
                 "pa_monitor_profiles.csv",
                 "No monitor profiles.",
             ),
-            (
-                np_tabs[5],
+            "Interface Mgmt": (
                 "get_intf_mgmt_profiles",
                 "pa_intf_mgmt",
                 "pa_intf_mgmt_profiles.csv",
                 "No interface management profiles.",
             ),
-            (
-                np_tabs[6],
+            "Zone Protection": (
                 "get_zone_protection_profiles",
                 "pa_zp_p",
                 "pa_zone_protection_profiles.csv",
                 "No zone protection profiles.",
             ),
-            (
-                np_tabs[7],
+            "LLDP Profiles": (
                 "get_lldp_profiles",
                 "pa_lldp_p",
                 "pa_lldp_profiles.csv",
                 "No LLDP profiles.",
             ),
-            (
-                np_tabs[8],
+            "BFD Profiles": (
                 "get_bfd_profiles",
                 "pa_bfd_p",
                 "pa_bfd_profiles.csv",
                 "No BFD profiles.",
             ),
-        ]:
-            with subtab:
-                _show(
-                    getattr(parser, meth)(), key=key, empty=empty, export_filename=fname
-                )
+        }
+        np_tab = lazy_tabs(list(np_specs), key="pa_net_np_sub")
+        meth, key, fname, empty = np_specs[np_tab]
+        _show(getattr(parser, meth)(), key=key, empty=empty, export_filename=fname)
 
     # ── SD-WAN Interface Profiles ─────────────────────────────
-    with tabs[11]:
-        st.markdown("#### 📡 SD-WAN Interface Profiles")
+    elif tab == "SD-WAN Profiles":
         _show(
             parser.get_sdwan_interface_profiles(),
             key="pa_sdwan_profs",
             empty="No SD-WAN interface profiles.",
             export_filename="pa_sdwan_interface_profiles.csv",
         )
+
+    # ── IKE & IPSec Profiles (focused VPN view) ───────────────
+    elif tab == "IKE & IPSec Profiles":
+        vpn_np_specs = {
+            "IKE Gateways": (
+                "get_ike_gateways",
+                "pa_vpn_ike_gw",
+                "pa_ike_gateways.csv",
+                "No IKE gateways.",
+            ),
+            "IKE Crypto": (
+                "get_ike_crypto_profiles",
+                "pa_vpn_ike_c",
+                "pa_ike_crypto.csv",
+                "No IKE crypto profiles.",
+            ),
+            "IPSec Crypto": (
+                "get_ipsec_crypto_profiles",
+                "pa_vpn_ipsec_c",
+                "pa_ipsec_crypto.csv",
+                "No IPSec crypto profiles.",
+            ),
+            "GP-IPSec Crypto": (
+                "get_gp_ipsec_crypto",
+                "pa_vpn_gp_ipsec_c",
+                "pa_gp_ipsec_crypto.csv",
+                "No GP IPSec crypto profiles.",
+            ),
+        }
+        vpn_np_tab = lazy_tabs(list(vpn_np_specs), key="pa_vpn_np_sub")
+        meth, key, fname, empty = vpn_np_specs[vpn_np_tab]
+        _show(getattr(parser, meth)(), key=key, empty=empty, export_filename=fname)
+
+
+def render_pa_network(parser: PaloNetworkParser):
+    tab = lazy_tabs(
+        [
+            "Interfaces",
+            "Zones",
+            "VLANs",
+            "Virtual Wires",
+            "Virtual Router",
+            "IPSec & GRE Tunnels",
+            "DHCP",
+            "DNS Proxy",
+            "GlobalProtect",
+            "QoS",
+            "Network Profiles",
+            "SD-WAN Profiles",
+        ],
+        key="pa_net_tab",
+    )
+    _render_pa_net_tab(parser, tab)
+
+
+def render_pa_interfaces_section(parser: PaloNetworkParser) -> None:
+    tab = lazy_tabs(
+        ["Interfaces", "Zones", "VLANs", "Virtual Wires"],
+        key="pa_intf_top_tab",
+    )
+    _render_pa_net_tab(parser, tab)
+
+
+def render_pa_network_unified(parser: PaloNetworkParser) -> None:
+    tab = lazy_tabs(
+        [
+            "Virtual Router",
+            "DHCP",
+            "DNS Proxy",
+            "QoS",
+            "SD-WAN Profiles",
+            "Network Profiles",
+        ],
+        key="pa_net_unified_tab",
+    )
+    _render_pa_net_tab(parser, tab)
+
+
+def render_pa_vpn_section(parser: PaloNetworkParser) -> None:
+    tab = lazy_tabs(
+        ["IPSec & GRE Tunnels", "GlobalProtect", "IKE & IPSec Profiles"],
+        key="pa_vpn_top_tab",
+    )
+    _render_pa_net_tab(parser, tab)

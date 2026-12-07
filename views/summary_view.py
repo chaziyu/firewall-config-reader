@@ -2,48 +2,15 @@ import streamlit as st
 
 
 def render_summary(parser, vendor="FortiGate"):
+    if vendor == "FortiGate":
+        from views.overview_view import render_fg_overview
 
-    hostname = parser.get_hostname()
+        render_fg_overview(parser)
+        return
 
-    # DNS
-    try:
-        dns = parser.get_dns()
-        dns_primary = dns.get("primary", "Unknown")
-        dns_secondary = dns.get("secondary", "Unknown")
-    except:
-        dns_primary = "Unknown"
-        dns_secondary = "Unknown"
+    from views.overview_view import render_pa_overview
 
-    # WAN IP
-    try:
-        wan_ip = parser.get_wan_ip()
-    except:
-        wan_ip = "Unknown"
-
-    # Serial Number
-    try:
-        serial = parser.get_serial_number()
-    except:
-        serial = "Unknown"
-
-    # Firmware Version
-    try:
-        firmware = parser.get_firmware_version()
-    except:
-        firmware = "Unknown"
-
-    st.subheader("📊 Overview")
-
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric("Hostname", hostname)
-    col2.metric("DNS Servers", f"P: {dns_primary}\nS: {dns_secondary}")
-    col3.metric("WAN IP", wan_ip)
-
-    col4, col5 = st.columns(2)
-
-    col4.metric("Serial Number", serial)
-    col5.metric("Firmware", firmware)
+    render_pa_overview(parser)
 
 
 def render_device_details(parser):

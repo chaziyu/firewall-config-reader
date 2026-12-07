@@ -14,7 +14,7 @@ def _show(rows, empty="No data.", height=None):
     # Remove internal columns
     display_cols = [c for c in df.columns if not c.startswith("_")]
     df = df[display_cols]
-    kwargs = {"use_container_width": True, "hide_index": True}
+    kwargs = {"width": "stretch", "hide_index": True}
     if height:
         kwargs["height"] = height
     st.dataframe(df, **kwargs)
@@ -38,7 +38,7 @@ def _show_with_disabled(rows, empty="No rules configured."):
 
     st.dataframe(
         df_disp.style.apply(hl, axis=1),
-        use_container_width=True, hide_index=True
+        width="stretch", hide_index=True
     )
     dis_count = sum(1 for d in disabled_mask if d)
     total = len(rows)
@@ -252,7 +252,7 @@ def render_objects(parser):
             col_filter = st.selectbox("Filter by Type", ["All"] + sorted(df["Type"].unique().tolist()), key="addr_filter")
             if col_filter != "All":
                 df = df[df["Type"] == col_filter]
-            st.dataframe(df, use_container_width=True, hide_index=True)
+            st.dataframe(df, width="stretch", hide_index=True)
             st.caption(f"Total: {len(rows)} addresses")
         else:
             st.info("No addresses configured.")
@@ -329,7 +329,7 @@ def render_network(parser):
                 return [""] * len(row)
 
             st.dataframe(df[display].style.apply(hl_intf, axis=1),
-                         use_container_width=True, hide_index=True)
+                         width="stretch", hide_index=True)
         else:
             st.info("No interfaces found.")
 
@@ -359,7 +359,7 @@ def render_network(parser):
         _section_header("Static Routes", "🗺️")
         rows = parser.get_static_routes()
         if rows:
-            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
             st.caption(f"Total: {len(rows)} routes")
         else:
             st.info("No static routes configured.")

@@ -1,9 +1,9 @@
 """Render passive evidence diagrams without external services."""
 import streamlit as st
-from html import escape
 from tsf.connection_view import conversations
 from tsf.log_groups import trace_groups
 from views.tsf_review import csv_bytes
+from views.ui_theme import render_connection_row, render_dataframe
 
 def render_connections(rows):
     st.subheader("Observed TCP conversations")
@@ -11,7 +11,7 @@ def render_connections(rows):
     groups=conversations(rows)
     if groups:
         summary=[{k:v for k,v in g.items() if k!="Events"} for g in groups]
-        st.dataframe(summary,hide_index=True)
+        render_dataframe(summary)
         i=st.selectbox("Observed conversation",range(len(groups)),format_func=lambda i:f'{groups[i]["Endpoint A"]} ↔ {groups[i]["Endpoint B"]} | {groups[i]["File"]}')
         g=groups[i]
         c1,c2=st.columns(2)
@@ -27,9 +27,7 @@ def render_connections(rows):
             for event in g["Events"][:100]:
                 forward=event["Source"]==g["Endpoint A"]
                 arrow="→" if forward else "←"
-                flags=escape(event["Flags"])
-                line=escape(str(event["Line"]))
-                st.markdown(f'<div style="display:grid;grid-template-columns:1fr 2fr 1fr;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #64748b44"><span style="text-align:center">A</span><span style="text-align:center"><strong>{arrow} {flags}</strong><br><small>Line {line}</small></span><span style="text-align:center">B</span></div>',unsafe_allow_html=True)
+                render_connection_row(arrow, str(event["Flags"]), event["Line"])
         st.download_button("Export conversation evidence",csv_bytes(g["Events"]),"conversation.csv","text/csv",on_click="ignore")
     else: st.info("No supported TCP capture lines found.")
     st.subheader("Debug flow evidence sequence")
